@@ -45,9 +45,12 @@ export function AuthTokenPage() {
           }}
         >
           <div
+            className="card"
             style={{
               width: '100%',
-              maxWidth: 360,
+              maxWidth: 424,
+              padding: 32,
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'column',
               gap: 24,
@@ -65,7 +68,7 @@ export function AuthTokenPage() {
               >
                 Link usado o vencido
               </h1>
-              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' }}>
+              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--fg-muted)' }}>
                 Este link ya fue usado o venció. Pide uno nuevo.
               </p>
             </div>
@@ -74,7 +77,7 @@ export function AuthTokenPage() {
               style={{
                 alignSelf: 'flex-start',
                 fontSize: 14,
-                color: 'var(--accent)',
+                color: 'var(--accent-fg)',
                 textDecoration: 'none',
               }}
             >
@@ -100,9 +103,12 @@ export function AuthTokenPage() {
           }}
         >
           <div
+            className="card"
             style={{
               width: '100%',
-              maxWidth: 360,
+              maxWidth: 424,
+              padding: 32,
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'column',
               gap: 24,
@@ -120,7 +126,7 @@ export function AuthTokenPage() {
               >
                 Link usado o vencido
               </h1>
-              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' }}>
+              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--fg-muted)' }}>
                 Este link ya fue usado o venció. Pide uno nuevo.
               </p>
             </div>
@@ -129,7 +135,7 @@ export function AuthTokenPage() {
               style={{
                 alignSelf: 'flex-start',
                 fontSize: 14,
-                color: 'var(--accent)',
+                color: 'var(--accent-fg)',
                 textDecoration: 'none',
               }}
             >
@@ -154,9 +160,12 @@ export function AuthTokenPage() {
         }}
       >
         <div
+          className="card"
           style={{
             width: '100%',
-            maxWidth: 360,
+            maxWidth: 424,
+            padding: 32,
+            boxSizing: 'border-box',
             display: 'flex',
             flexDirection: 'column',
             gap: 24,
@@ -174,7 +183,7 @@ export function AuthTokenPage() {
             >
               ¿Listo para entrar?
             </h1>
-            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' }}>
+            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--fg-muted)' }}>
               Haz clic para confirmar tu sesión.
             </p>
           </div>
@@ -190,7 +199,7 @@ export function AuthTokenPage() {
               padding: '0 16px',
               borderRadius: 5,
               background: 'var(--accent)',
-              color: 'var(--bg)',
+              color: 'var(--on-accent)',
               fontSize: 14,
               fontWeight: 600,
               border: 0,

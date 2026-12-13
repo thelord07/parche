@@ -7,8 +7,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, type MemberRow } from '../api.ts';
+import { AppShell, type ShellMe, toShellMe } from '../components/app-shell.tsx';
 import { ConfirmDialog } from '../components/confirm-dialog.tsx';
 import { Header } from '../components/header.tsx';
+import { EmptyState, ErrorState, LoadingSkeleton } from '../components/states.tsx';
 import { avatarBg, timeAgo } from '../lib/time.ts';
 
 type LoadState = 'loading' | 'loaded' | 'error' | '404';
@@ -99,6 +101,7 @@ export function MiembrosPage() {
   const [myRole, setMyRole] = useState<Role>('reader');
   const [myId, setMyId] = useState<string>('');
   const [groupName, setGroupName] = useState('');
+  const [shellMe, setShellMe] = useState<ShellMe | null>(null);
   // errorMsg reserved for future top-level load errors; not yet rendered
 
   // Estado de confirmación
@@ -114,6 +117,7 @@ export function MiembrosPage() {
     Promise.all([api.getMe(), api.getMembers(currentSlug)])
       .then(([me, rows]) => {
         setMyId(me.user.id);
+        setShellMe(toShellMe(me, currentSlug));
         const myGroup = me.groups.find((g) => g.slug === currentSlug);
         if (myGroup) {
           setMyRole(myGroup.role as Role);
@@ -210,7 +214,7 @@ export function MiembrosPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header breadcrumb={[{ label: slug ?? '' }, { label: 'miembros' }]} />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Parche no encontrado.</p>
+          <EmptyState>Parche no encontrado.</EmptyState>
         </main>
       </div>
     );
@@ -221,7 +225,7 @@ export function MiembrosPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header breadcrumb={[{ label: slug ?? '' }, { label: 'miembros' }]} />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Error al cargar los miembros.</p>
+          <ErrorState>Error al cargar los miembros.</ErrorState>
         </main>
       </div>
     );
@@ -231,7 +235,9 @@ export function MiembrosPage() {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header breadcrumb={[{ label: slug ?? '', href: `/g/${slug}` }, { label: 'miembros' }]} />
-        <main style={{ flex: 1 }} />
+        <main style={{ flex: 1 }}>
+          <LoadingSkeleton />
+        </main>
       </div>
     );
   }
@@ -255,14 +261,15 @@ export function MiembrosPage() {
   // ─── Full render ───────────────────────────────────────────────────────────
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Header
-        breadcrumb={[
-          { label: groupName || (slug ?? ''), href: `/g/${slug}` },
-          { label: 'miembros' },
-        ]}
-      />
-
+    <AppShell
+      slug={slug ?? ''}
+      groupName={groupName || (slug ?? '')}
+      role={myRole}
+      user={shellMe?.user}
+      groupCount={shellMe?.groupCount}
+      current="miembros"
+      crumbs={[{ label: 'Miembros' }]}
+    >
       <main style={{ flex: 1, padding: '40px 24px 64px' }}>
         <div
           style={{
@@ -299,7 +306,7 @@ export function MiembrosPage() {
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 12,
-                  color: 'var(--muted)',
+                  color: 'var(--fg-muted)',
                 }}
               >
                 {members.length} miembro{members.length !== 1 ? 's' : ''} · {totalDevices}{' '}
@@ -318,7 +325,7 @@ export function MiembrosPage() {
                   padding: '0 14px',
                   borderRadius: 5,
                   background: 'var(--accent)',
-                  color: 'var(--bg)',
+                  color: 'var(--on-accent)',
                   fontSize: 14,
                   fontWeight: 600,
                   textDecoration: 'none',
@@ -343,7 +350,7 @@ export function MiembrosPage() {
 
           {/* Error de acción global */}
           {actionError && (
-            <p role="alert" style={{ margin: 0, fontSize: 13, color: 'var(--warn-text)' }}>
+            <p role="alert" style={{ margin: 0, fontSize: 13, color: 'var(--warn)' }}>
               {actionError}
             </p>
           )}
@@ -369,7 +376,7 @@ export function MiembrosPage() {
                   padding: '0 16px',
                   borderBottom: '1px solid var(--border)',
                   fontSize: 12,
-                  color: 'var(--muted)',
+                  color: 'var(--fg-muted)',
                 }}
               >
                 <span>Miembro</span>
@@ -394,7 +401,7 @@ export function MiembrosPage() {
                     : m.devices.length === 0
                       ? 'sin dispositivos'
                       : 'sin dispositivos activos';
-                const syncColor = m.lastSyncAt ? 'var(--ok-text)' : 'var(--muted)';
+                const syncColor = m.lastSyncAt ? 'var(--ok)' : 'var(--fg-muted)';
 
                 // Aviso no-sync
                 const showNoSync = neverSynced(m.devices);
@@ -454,7 +461,7 @@ export function MiembrosPage() {
                             {m.user.name}
                             {m.isYou && (
                               <span
-                                style={{ fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}
+                                style={{ fontWeight: 400, color: 'var(--fg-muted)', marginLeft: 6 }}
                               >
                                 (tú)
                               </span>
@@ -465,7 +472,7 @@ export function MiembrosPage() {
                               style={{
                                 fontFamily: "'JetBrains Mono', monospace",
                                 fontSize: 12,
-                                color: 'var(--muted)',
+                                color: 'var(--fg-muted)',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
@@ -489,8 +496,8 @@ export function MiembrosPage() {
                               padding: '0 8px',
                               border: '1px solid var(--border)',
                               borderRadius: 5,
-                              background: 'var(--bg2)',
-                              color: 'var(--text)',
+                              background: 'var(--surface)',
+                              color: 'var(--fg)',
                               fontSize: 13,
                             }}
                           >
@@ -499,7 +506,7 @@ export function MiembrosPage() {
                             <option value="reader">Lector</option>
                           </select>
                           {roleErrors[m.user.id] && (
-                            <span role="alert" style={{ fontSize: 11, color: 'var(--warn-text)' }}>
+                            <span role="alert" style={{ fontSize: 11, color: 'var(--warn)' }}>
                               {roleErrors[m.user.id]}
                             </span>
                           )}
@@ -536,7 +543,7 @@ export function MiembrosPage() {
                             borderRadius: 5,
                             border: '1px solid var(--border)',
                             background: 'transparent',
-                            color: 'var(--text)',
+                            color: 'var(--fg)',
                             fontSize: 12,
                             cursor: 'pointer',
                           }}
@@ -571,7 +578,7 @@ export function MiembrosPage() {
                           <span
                             style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}
                           >
-                            <span style={{ color: 'var(--muted)', flexShrink: 0 }}>
+                            <span style={{ color: 'var(--fg-muted)', flexShrink: 0 }}>
                               <MonitorIcon />
                             </span>
                             <span
@@ -587,7 +594,7 @@ export function MiembrosPage() {
                               style={{
                                 fontFamily: "'JetBrains Mono', monospace",
                                 fontSize: 11,
-                                color: 'var(--muted)',
+                                color: 'var(--fg-muted)',
                                 flexShrink: 0,
                               }}
                             >
@@ -597,7 +604,7 @@ export function MiembrosPage() {
                               <span
                                 style={{
                                   fontSize: 11,
-                                  color: 'var(--muted)',
+                                  color: 'var(--fg-muted)',
                                   border: '1px solid var(--border)',
                                   borderRadius: 3,
                                   padding: '0 5px',
@@ -617,7 +624,7 @@ export function MiembrosPage() {
                             style={{
                               fontFamily: "'JetBrains Mono', monospace",
                               fontSize: 12,
-                              color: 'var(--muted)',
+                              color: 'var(--fg-muted)',
                             }}
                           >
                             {d.lastSeenAt ? timeAgo(d.lastSeenAt) : '—'}
@@ -638,7 +645,7 @@ export function MiembrosPage() {
                                 borderRadius: 5,
                                 border: '1px solid var(--border)',
                                 background: 'transparent',
-                                color: 'var(--text)',
+                                color: 'var(--fg)',
                                 fontSize: 12,
                                 cursor: 'pointer',
                               }}
@@ -659,7 +666,7 @@ export function MiembrosPage() {
                           margin: 0,
                           padding: '0 16px 14px 60px',
                           fontSize: 13,
-                          color: 'var(--muted)',
+                          color: 'var(--fg-muted)',
                         }}
                       >
                         Se unió pero no ha sincronizado. Pídele que corra{' '}
@@ -701,7 +708,7 @@ export function MiembrosPage() {
                   : m.devices.length === 0
                     ? 'sin dispositivos'
                     : 'sin dispositivos activos';
-              const syncColor = m.lastSyncAt ? 'var(--ok-text)' : 'var(--muted)';
+              const syncColor = m.lastSyncAt ? 'var(--ok)' : 'var(--fg-muted)';
 
               return (
                 <div
@@ -745,7 +752,9 @@ export function MiembrosPage() {
                       <span style={{ fontSize: 15, fontWeight: 600 }}>
                         {m.user.name}
                         {m.isYou && (
-                          <span style={{ fontWeight: 400, color: 'var(--muted)', marginLeft: 6 }}>
+                          <span
+                            style={{ fontWeight: 400, color: 'var(--fg-muted)', marginLeft: 6 }}
+                          >
                             (tú)
                           </span>
                         )}
@@ -755,7 +764,7 @@ export function MiembrosPage() {
                           style={{
                             fontFamily: "'JetBrains Mono', monospace",
                             fontSize: 12,
-                            color: 'var(--muted)',
+                            color: 'var(--fg-muted)',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
@@ -777,8 +786,8 @@ export function MiembrosPage() {
                               padding: '0 8px',
                               border: '1px solid var(--border)',
                               borderRadius: 5,
-                              background: 'var(--bg2)',
-                              color: 'var(--text)',
+                              background: 'var(--surface)',
+                              color: 'var(--fg)',
                               fontSize: 14,
                             }}
                           >
@@ -790,7 +799,7 @@ export function MiembrosPage() {
                           <span
                             style={{
                               fontSize: 13,
-                              color: 'var(--muted)',
+                              color: 'var(--fg-muted)',
                               border: '1px solid var(--border)',
                               borderRadius: 4,
                               padding: '2px 8px',
@@ -810,7 +819,7 @@ export function MiembrosPage() {
                         </span>
                       </div>
                       {roleErrors[m.user.id] && (
-                        <span role="alert" style={{ fontSize: 12, color: 'var(--warn-text)' }}>
+                        <span role="alert" style={{ fontSize: 12, color: 'var(--warn)' }}>
                           {roleErrors[m.user.id]}
                         </span>
                       )}
@@ -828,7 +837,7 @@ export function MiembrosPage() {
                           borderRadius: 5,
                           border: '1px solid var(--border)',
                           background: 'transparent',
-                          color: 'var(--text)',
+                          color: 'var(--fg)',
                           fontSize: 14,
                           cursor: 'pointer',
                           flexShrink: 0,
@@ -865,7 +874,7 @@ export function MiembrosPage() {
                               flexWrap: 'wrap',
                             }}
                           >
-                            <span style={{ color: 'var(--muted)', flexShrink: 0 }}>
+                            <span style={{ color: 'var(--fg-muted)', flexShrink: 0 }}>
                               <MonitorIcon />
                             </span>
                             <span style={{ fontSize: 13, minWidth: 0 }}>{d.label}</span>
@@ -873,7 +882,7 @@ export function MiembrosPage() {
                               style={{
                                 fontFamily: "'JetBrains Mono', monospace",
                                 fontSize: 11,
-                                color: 'var(--muted)',
+                                color: 'var(--fg-muted)',
                                 wordBreak: 'break-all',
                               }}
                             >
@@ -883,7 +892,7 @@ export function MiembrosPage() {
                               <span
                                 style={{
                                   fontSize: 11,
-                                  color: 'var(--muted)',
+                                  color: 'var(--fg-muted)',
                                   border: '1px solid var(--border)',
                                   borderRadius: 3,
                                   padding: '0 5px',
@@ -896,7 +905,7 @@ export function MiembrosPage() {
                               style={{
                                 fontFamily: "'JetBrains Mono', monospace",
                                 fontSize: 12,
-                                color: 'var(--muted)',
+                                color: 'var(--fg-muted)',
                               }}
                             >
                               {d.lastSeenAt ? timeAgo(d.lastSeenAt) : '—'}
@@ -914,7 +923,7 @@ export function MiembrosPage() {
                                   borderRadius: 5,
                                   border: '1px solid var(--border)',
                                   background: 'transparent',
-                                  color: 'var(--text)',
+                                  color: 'var(--fg)',
                                   fontSize: 13,
                                   cursor: 'pointer',
                                 }}
@@ -935,7 +944,7 @@ export function MiembrosPage() {
                         margin: 0,
                         paddingLeft: 48,
                         fontSize: 13,
-                        color: 'var(--muted)',
+                        color: 'var(--fg-muted)',
                       }}
                     >
                       Se unió pero no ha sincronizado. Pídele que corra{' '}
@@ -951,7 +960,7 @@ export function MiembrosPage() {
           </div>
 
           {/* Nota al pie */}
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-muted)' }}>
             Revocar un dispositivo corta su sync al instante. Las notas que ya guardó se quedan en
             el parche.
           </p>
@@ -971,6 +980,6 @@ export function MiembrosPage() {
           }}
         />
       )}
-    </div>
+    </AppShell>
   );
 }

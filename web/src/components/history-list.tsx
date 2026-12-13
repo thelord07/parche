@@ -51,11 +51,11 @@ function DiffLines({ diff }: { diff: DiffEntry[] }) {
                   style={{
                     display: 'flex',
                     padding: '0 12px',
-                    background: 'oklch(0.83 0.11 88 / 0.1)',
+                    background: 'color-mix(in srgb, var(--warn) 10%, transparent)',
                   }}
                 >
-                  <span style={{ width: 16, flexShrink: 0, color: 'var(--warn-text)' }}>~</span>
-                  <span style={{ textDecoration: 'line-through', color: 'var(--muted)' }}>
+                  <span style={{ width: 16, flexShrink: 0, color: 'var(--warn)' }}>~</span>
+                  <span style={{ textDecoration: 'line-through', color: 'var(--fg-muted)' }}>
                     {entry.old}
                   </span>
                 </span>
@@ -63,10 +63,10 @@ function DiffLines({ diff }: { diff: DiffEntry[] }) {
                   style={{
                     display: 'flex',
                     padding: '0 12px',
-                    background: 'oklch(0.83 0.11 88 / 0.06)',
+                    background: 'color-mix(in srgb, var(--warn) 6%, transparent)',
                   }}
                 >
-                  <span style={{ width: 16, flexShrink: 0, color: 'var(--warn-text)' }}>~</span>
+                  <span style={{ width: 16, flexShrink: 0, color: 'var(--warn)' }}>~</span>
                   {entry.new}
                 </span>
               </span>
@@ -79,10 +79,10 @@ function DiffLines({ diff }: { diff: DiffEntry[] }) {
                 style={{
                   display: 'flex',
                   padding: '0 12px',
-                  background: 'oklch(0.77 0.11 165 / 0.1)',
+                  background: 'color-mix(in srgb, var(--ok) 10%, transparent)',
                 }}
               >
-                <span style={{ width: 16, flexShrink: 0, color: 'var(--ok-text)' }}>+</span>
+                <span style={{ width: 16, flexShrink: 0, color: 'var(--ok)' }}>+</span>
                 {entry.new}
               </span>
             );
@@ -94,11 +94,11 @@ function DiffLines({ diff }: { diff: DiffEntry[] }) {
               style={{
                 display: 'flex',
                 padding: '0 12px',
-                background: 'oklch(0.83 0.11 88 / 0.08)',
+                background: 'color-mix(in srgb, var(--warn) 8%, transparent)',
               }}
             >
-              <span style={{ width: 16, flexShrink: 0, color: 'var(--warn-text)' }}>−</span>
-              <span style={{ textDecoration: 'line-through', color: 'var(--muted)' }}>
+              <span style={{ width: 16, flexShrink: 0, color: 'var(--warn)' }}>−</span>
+              <span style={{ textDecoration: 'line-through', color: 'var(--fg-muted)' }}>
                 {entry.old}
               </span>
             </span>
@@ -156,7 +156,7 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
           fontWeight: 600,
           letterSpacing: '0.04em',
           textTransform: 'uppercase',
-          color: 'var(--muted)',
+          color: 'var(--fg-muted)',
         }}
       >
         Historial{' '}
@@ -195,7 +195,7 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
                 gap: 8,
                 padding: '10px 12px',
                 borderBottom: idx < versions.length - 1 ? '1px solid var(--border)' : undefined,
-                background: isHead ? 'var(--bg2)' : undefined,
+                background: isHead ? 'var(--surface)' : undefined,
               }}
             >
               <div
@@ -211,15 +211,13 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
                     style={{
                       fontFamily: "'JetBrains Mono', monospace",
                       fontSize: 12,
-                      color: 'var(--muted)',
+                      color: 'var(--fg-muted)',
                     }}
                   >
                     {v.hashShort ?? v.hash?.slice(0, 7) ?? '—'}
-                    {isHead && (
-                      <span style={{ marginLeft: 6, color: 'var(--ok-text)' }}>actual</span>
-                    )}
+                    {isHead && <span style={{ marginLeft: 6, color: 'var(--ok)' }}>actual</span>}
                   </span>
-                  <span style={{ fontSize: 13, color: 'var(--muted)' }}>
+                  <span style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
                     {v.user} · {timeAgo(v.at)}
                   </span>
                 </div>
@@ -236,9 +234,9 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
                         border: '1px solid var(--border)',
                         background:
                           panel.kind === 'version' && panel.seq === v.seq
-                            ? 'var(--card)'
+                            ? 'var(--surface)'
                             : 'transparent',
-                        color: 'var(--text)',
+                        color: 'var(--fg)',
                         fontSize: 12,
                         cursor: 'pointer',
                       }}
@@ -256,9 +254,9 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
                         border: '1px solid var(--border)',
                         background:
                           panel.kind === 'diff' && panel.from === v.seq
-                            ? 'var(--card)'
+                            ? 'var(--surface)'
                             : 'transparent',
-                        color: 'var(--text)',
+                        color: 'var(--fg)',
                         fontSize: 12,
                         cursor: 'pointer',
                       }}
@@ -290,7 +288,7 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
               justifyContent: 'space-between',
               padding: '8px 12px',
               borderBottom: '1px solid var(--border)',
-              background: 'var(--bg2)',
+              background: 'var(--surface)',
             }}
           >
             <span
@@ -310,7 +308,7 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
               style={{
                 border: 0,
                 background: 'transparent',
-                color: 'var(--muted)',
+                color: 'var(--fg-muted)',
                 cursor: 'pointer',
                 fontSize: 16,
                 lineHeight: 1,
@@ -322,10 +320,10 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
           </div>
 
           {panel.kind === 'loading' && (
-            <div style={{ padding: 16, color: 'var(--muted)', fontSize: 13 }}>Cargando…</div>
+            <div style={{ padding: 16, color: 'var(--fg-muted)', fontSize: 13 }}>Cargando…</div>
           )}
           {panel.kind === 'error' && (
-            <div style={{ padding: 16, color: 'var(--warn-text)', fontSize: 13 }}>{panel.msg}</div>
+            <div style={{ padding: 16, color: 'var(--warn)', fontSize: 13 }}>{panel.msg}</div>
           )}
           {panel.kind === 'version' && (
             <pre
@@ -336,7 +334,7 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
                 fontFamily: "'JetBrains Mono', monospace",
                 fontSize: 12,
                 lineHeight: 1.6,
-                color: 'var(--text)',
+                color: 'var(--fg)',
                 background: 'var(--bg)',
               }}
             >

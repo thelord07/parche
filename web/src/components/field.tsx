@@ -8,46 +8,39 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   prefix?: string;
 }
 
+/** Campo de formulario (PARCHE-015): clases `.field/.label/.input/.help/.err`. */
 export function Field({ label, id, hint, error, prefix, style, ...rest }: FieldProps) {
+  const hintId = `${id}-hint`;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <label htmlFor={id} style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)' }}>
+    <div className="field">
+      <label htmlFor={id} className="label">
         {label}
       </label>
       <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          height: 40,
-          border: `1px solid ${error ? 'var(--warn)' : 'var(--border)'}`,
-          borderRadius: 5,
-          background: 'var(--bg2)',
-          overflow: 'hidden',
-        }}
+        className={`input${error ? ' is-error' : ''}`}
+        style={{ display: 'flex', alignItems: 'center', padding: 0, overflow: 'hidden' }}
       >
         {prefix && (
           <span
-            style={{
-              padding: '0 0 0 12px',
-              color: 'var(--muted)',
-              whiteSpace: 'nowrap',
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: 13,
-            }}
+            className="mono muted"
+            style={{ padding: '0 0 0 12px', whiteSpace: 'nowrap', fontSize: 13 }}
           >
             {prefix}
           </span>
         )}
         <input
           id={id}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error || hint ? hintId : undefined}
           style={{
             flex: 1,
             minWidth: 0,
+            height: '100%',
             padding: prefix ? '0 12px 0 0' : '0 12px',
             border: 0,
             background: 'transparent',
-            color: 'var(--text)',
-            fontFamily: prefix ? "'JetBrains Mono', monospace" : "'Instrument Sans', sans-serif",
+            color: 'var(--fg)',
+            fontFamily: prefix ? 'var(--font-mono)' : 'inherit',
             fontSize: prefix ? 13 : 15,
             outline: 'none',
             ...style,
@@ -56,11 +49,15 @@ export function Field({ label, id, hint, error, prefix, style, ...rest }: FieldP
         />
       </div>
       {error && (
-        <span style={{ fontSize: 13, color: 'var(--warn)' }} role="alert">
+        <span id={hintId} className="err" role="alert">
           {error}
         </span>
       )}
-      {!error && hint && <span style={{ fontSize: 13, color: 'var(--muted)' }}>{hint}</span>}
+      {!error && hint && (
+        <span id={hintId} className="help">
+          {hint}
+        </span>
+      )}
     </div>
   );
 }

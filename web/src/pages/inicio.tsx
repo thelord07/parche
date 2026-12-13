@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type MeResponse } from '../api.ts';
 import { Header } from '../components/header.tsx';
+import { ErrorState, LoadingSkeleton } from '../components/states.tsx';
 
 const ROLE_LABELS: Record<string, string> = {
   owner: 'Owner',
@@ -38,7 +39,9 @@ export function InicioPage() {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header />
-        <main style={{ flex: 1 }} />
+        <main style={{ flex: 1 }}>
+          <LoadingSkeleton />
+        </main>
       </div>
     );
   }
@@ -48,7 +51,7 @@ export function InicioPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Error al cargar. Recarga la página.</p>
+          <ErrorState>Error al cargar. Recarga la página.</ErrorState>
         </main>
       </div>
     );
@@ -75,7 +78,7 @@ export function InicioPage() {
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 12,
-                  color: 'var(--muted)',
+                  color: 'var(--fg-muted)',
                 }}
               >
                 0 parches
@@ -97,7 +100,7 @@ export function InicioPage() {
                   margin: 0,
                   fontSize: 15,
                   lineHeight: 1.55,
-                  color: 'var(--muted)',
+                  color: 'var(--fg-muted)',
                   maxWidth: 460,
                 }}
               >
@@ -115,7 +118,7 @@ export function InicioPage() {
                   padding: '0 16px',
                   borderRadius: 5,
                   background: 'var(--accent)',
-                  color: 'var(--bg)',
+                  color: 'var(--on-accent)',
                   fontSize: 14,
                   fontWeight: 600,
                   textDecoration: 'none',
@@ -143,7 +146,7 @@ export function InicioPage() {
                 borderTop: '1px solid var(--border)',
                 fontSize: 14,
                 lineHeight: 1.6,
-                color: 'var(--muted)',
+                color: 'var(--fg-muted)',
               }}
             >
               ¿Te invitaron? Únete con{' '}
@@ -151,8 +154,8 @@ export function InicioPage() {
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 13,
-                  color: 'var(--text)',
-                  background: 'var(--bg2)',
+                  color: 'var(--fg)',
+                  background: 'var(--surface)',
                   border: '1px solid var(--border)',
                   borderRadius: 4,
                   padding: '2px 6px',
@@ -210,7 +213,7 @@ export function InicioPage() {
                 padding: '0 12px',
                 borderRadius: 5,
                 background: 'var(--accent)',
-                color: 'var(--bg)',
+                color: 'var(--on-accent)',
                 fontSize: 13,
                 fontWeight: 600,
                 textDecoration: 'none',
@@ -240,7 +243,7 @@ export function InicioPage() {
                   padding: '16px',
                   border: '1px solid var(--border)',
                   borderRadius: 6,
-                  background: 'var(--card)',
+                  background: 'var(--surface)',
                 }}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
@@ -249,7 +252,7 @@ export function InicioPage() {
                     style={{
                       fontFamily: "'JetBrains Mono', monospace",
                       fontSize: 12,
-                      color: 'var(--muted)',
+                      color: 'var(--fg-muted)',
                     }}
                   >
                     {g.slug} · {ROLE_LABELS[g.role] ?? g.role}
@@ -261,7 +264,7 @@ export function InicioPage() {
                     style={{
                       fontSize: 13,
                       fontWeight: 500,
-                      color: 'var(--text)',
+                      color: 'var(--fg)',
                       textDecoration: 'none',
                       whiteSpace: 'nowrap',
                     }}
@@ -274,7 +277,7 @@ export function InicioPage() {
                       style={{
                         fontSize: 13,
                         fontWeight: 500,
-                        color: 'var(--accent)',
+                        color: 'var(--accent-fg)',
                         textDecoration: 'none',
                         whiteSpace: 'nowrap',
                       }}

@@ -6,8 +6,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, type ConflictViewResponse } from '../api.ts';
+import { AppShell, type ShellMe, toShellMe } from '../components/app-shell.tsx';
 import { buildPanels, type PanelLine } from '../components/diff-view.tsx';
 import { Header } from '../components/header.tsx';
+import { EmptyState, ErrorState, LoadingSkeleton } from '../components/states.tsx';
 import { StatusBadge } from '../components/status-badge.tsx';
 import { timeAgo } from '../lib/time.ts';
 
@@ -19,7 +21,7 @@ export function ConflictoPage() {
 
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [data, setData] = useState<ConflictViewResponse | null>(null);
-  const [me, setMe] = useState<{ user: { email: string } } | null>(null);
+  const [me, setMe] = useState<ShellMe | null>(null);
 
   const copyPath = splatPath ?? '';
 
@@ -32,7 +34,7 @@ export function ConflictoPage() {
 
     Promise.all([api.getMe(), api.getConflictView(slug, copyPath)])
       .then(([meData, conflictData]) => {
-        setMe({ user: { email: meData.user.email } });
+        setMe(toShellMe(meData, slug));
         setData(conflictData);
         setLoadState('loaded');
       })
@@ -54,7 +56,9 @@ export function ConflictoPage() {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header breadcrumb={breadcrumb} />
-        <main style={{ flex: 1 }} />
+        <main style={{ flex: 1 }}>
+          <LoadingSkeleton />
+        </main>
       </div>
     );
   }
@@ -64,7 +68,7 @@ export function ConflictoPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header user={me?.user} breadcrumb={breadcrumb} />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Conflicto no encontrado.</p>
+          <EmptyState>Conflicto no encontrado.</EmptyState>
         </main>
       </div>
     );
@@ -75,7 +79,7 @@ export function ConflictoPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header user={me?.user} breadcrumb={breadcrumb} />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Error al cargar. Recarga la página.</p>
+          <ErrorState>Error al cargar. Recarga la página.</ErrorState>
         </main>
       </div>
     );
@@ -87,9 +91,15 @@ export function ConflictoPage() {
   const copyName = copy?.author ?? 'desconocido';
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Header user={me?.user} breadcrumb={breadcrumb} />
-
+    <AppShell
+      slug={slug ?? ''}
+      groupName={me?.group?.name ?? slug ?? ''}
+      role={me?.group?.role}
+      user={me?.user}
+      groupCount={me?.groupCount}
+      current="conflicto"
+      crumbs={[{ label: 'conflicto' }]}
+    >
       <main style={{ flex: 1, padding: '40px 24px 64px' }}>
         <div
           style={{
@@ -131,7 +141,7 @@ export function ConflictoPage() {
                 margin: 0,
                 fontSize: 15,
                 lineHeight: 1.55,
-                color: 'var(--muted)',
+                color: 'var(--fg-muted)',
                 maxWidth: 720,
               }}
             >
@@ -144,7 +154,7 @@ export function ConflictoPage() {
                     style={{
                       fontFamily: "'JetBrains Mono', monospace",
                       fontSize: 13,
-                      color: 'var(--text)',
+                      color: 'var(--fg)',
                     }}
                   >
                     {base.slice(0, 7)}
@@ -174,9 +184,9 @@ export function ConflictoPage() {
                     display: 'flex',
                     padding: '0 16px',
                     background: isWarn
-                      ? 'oklch(0.83 0.11 88 / 0.1)'
+                      ? 'color-mix(in srgb, var(--warn) 10%, transparent)'
                       : isOk
-                        ? 'oklch(0.77 0.11 165 / 0.1)'
+                        ? 'color-mix(in srgb, var(--ok) 10%, transparent)'
                         : undefined,
                   }}
                 >
@@ -184,7 +194,7 @@ export function ConflictoPage() {
                     style={{
                       width: 32,
                       flexShrink: 0,
-                      color: 'var(--muted)',
+                      color: 'var(--fg-muted)',
                       userSelect: 'none',
                     }}
                   >
@@ -194,7 +204,7 @@ export function ConflictoPage() {
                     style={{
                       width: 16,
                       flexShrink: 0,
-                      color: isWarn ? 'var(--warn-text)' : isOk ? 'var(--ok-text)' : 'transparent',
+                      color: isWarn ? 'var(--warn)' : isOk ? 'var(--ok)' : 'transparent',
                       userSelect: 'none',
                     }}
                   >
@@ -229,7 +239,7 @@ export function ConflictoPage() {
                       gap: 12,
                       padding: '12px 16px',
                       borderBottom: '1px solid var(--border)',
-                      background: 'var(--bg2)',
+                      background: 'var(--surface)',
                     }}
                   >
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -240,7 +250,7 @@ export function ConflictoPage() {
                         style={{
                           fontFamily: "'JetBrains Mono', monospace",
                           fontSize: 12,
-                          color: 'var(--muted)',
+                          color: 'var(--fg-muted)',
                         }}
                       >
                         {original?.hashShort ?? '—'}
@@ -289,7 +299,7 @@ export function ConflictoPage() {
                       gap: 12,
                       padding: '12px 16px',
                       borderBottom: '1px solid var(--border)',
-                      background: 'var(--bg2)',
+                      background: 'var(--surface)',
                     }}
                   >
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -300,7 +310,7 @@ export function ConflictoPage() {
                         style={{
                           fontFamily: "'JetBrains Mono', monospace",
                           fontSize: 12,
-                          color: 'var(--muted)',
+                          color: 'var(--fg-muted)',
                         }}
                       >
                         {copy?.hashShort ?? '—'}
@@ -346,13 +356,13 @@ export function ConflictoPage() {
               <span style={{ fontSize: 14, fontWeight: 600 }}>
                 Resuélvelo en tu editor y sincroniza
               </span>
-              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
+              <span style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
                 Abre el archivo en tu editor, elige qué versión conservar y ejecuta{' '}
                 <code
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
                     fontSize: 12,
-                    background: 'var(--bg2)',
+                    background: 'var(--surface)',
                     border: '1px solid var(--border)',
                     borderRadius: 4,
                     padding: '1px 5px',
@@ -371,7 +381,7 @@ export function ConflictoPage() {
               margin: 0,
               fontFamily: "'JetBrains Mono', monospace",
               fontSize: 12,
-              color: 'var(--muted)',
+              color: 'var(--fg-muted)',
             }}
           >
             <span aria-hidden="true">~</span> línea distinta · <span aria-hidden="true">+</span>{' '}
@@ -379,6 +389,6 @@ export function ConflictoPage() {
           </p>
         </div>
       </main>
-    </div>
+    </AppShell>
   );
 }

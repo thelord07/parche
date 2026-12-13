@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="parche">
+  <rect x="1" y="1" width="14" height="14" rx="4" fill="none" stroke="#E8EAED" stroke-width="1.5"/>
+  <g stroke="#E8EAED" stroke-width="1" stroke-linecap="round"><line x1="8" y1="5" x2="5" y2="9.4"/><line x1="8" y1="5" x2="10.6" y2="10.4"/><line x1="5" y1="9.4" x2="10.6" y2="10.4"/></g>
+  <circle cx="8" cy="5" r="1.9" fill="#E8EAED"/><circle cx="5" cy="9.4" r="1.9" fill="#E8EAED"/><circle cx="10.6" cy="10.4" r="1.9" fill="#FF7600"/>
+</svg>

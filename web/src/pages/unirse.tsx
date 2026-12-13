@@ -4,6 +4,7 @@ import { api, type InviteCheckResult } from '../api.ts';
 import { CodeBlock } from '../components/code-block.tsx';
 import { useCopy } from '../components/copyable.tsx';
 import { Header } from '../components/header.tsx';
+import { LoadingSkeleton } from '../components/states.tsx';
 
 const ROLE_LABELS: Record<string, string> = {
   owner: 'Owner',
@@ -42,7 +43,9 @@ export function UnisrsePage() {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header />
-        <main style={{ flex: 1 }} />
+        <main style={{ flex: 1 }}>
+          <LoadingSkeleton />
+        </main>
       </div>
     );
   }
@@ -55,9 +58,12 @@ export function UnisrsePage() {
           style={{ flex: 1, display: 'flex', justifyContent: 'center', padding: '104px 16px 48px' }}
         >
           <div
+            className="card"
             style={{
               width: '100%',
-              maxWidth: 440,
+              maxWidth: 504,
+              padding: 32,
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'column',
               gap: 24,
@@ -107,12 +113,12 @@ export function UnisrsePage() {
               >
                 Esta invitación ya no sirve
               </h1>
-              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: 'var(--muted)' }}>
+              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: 'var(--fg-muted)' }}>
                 <code
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
                     fontSize: 14,
-                    color: 'var(--text)',
+                    color: 'var(--fg)',
                   }}
                 >
                   {codigo}
@@ -130,7 +136,7 @@ export function UnisrsePage() {
                 padding: '0 16px',
                 borderRadius: 5,
                 border: '1px solid var(--border)',
-                color: 'var(--text)',
+                color: 'var(--fg)',
                 fontSize: 14,
                 fontWeight: 500,
                 textDecoration: 'none',
@@ -151,9 +157,12 @@ export function UnisrsePage() {
         style={{ flex: 1, display: 'flex', justifyContent: 'center', padding: '104px 16px 48px' }}
       >
         <div
+          className="card"
           style={{
             width: '100%',
-            maxWidth: 440,
+            maxWidth: 504,
+            padding: 32,
+            boxSizing: 'border-box',
             display: 'flex',
             flexDirection: 'column',
             gap: 28,
@@ -164,7 +173,7 @@ export function UnisrsePage() {
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
                 fontSize: 12,
-                color: 'var(--muted)',
+                color: 'var(--fg-muted)',
               }}
             >
               Invitación · {codigo}
@@ -190,7 +199,7 @@ export function UnisrsePage() {
                 {info.group?.slug}
               </span>
             </h1>
-            <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)' }}>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-muted)' }}>
               Entras como {ROLE_LABELS[info.role ?? ''] ?? info.role} · vence{' '}
               {info.expiresLabel ?? 'nunca'}
             </p>

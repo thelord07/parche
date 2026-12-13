@@ -6,10 +6,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, type NoteResponse } from '../api.ts';
+import { AppShell, type ShellMe, toShellMe } from '../components/app-shell.tsx';
 import { Header } from '../components/header.tsx';
 import { HistoryList } from '../components/history-list.tsx';
 import { MetadataList } from '../components/metadata-list.tsx';
 import { NoteArticle } from '../components/note-article.tsx';
+import { EmptyState, ErrorState, LoadingSkeleton } from '../components/states.tsx';
 import { StatusBadge } from '../components/status-badge.tsx';
 import { timeAgo } from '../lib/time.ts';
 
@@ -21,7 +23,7 @@ export function NotaPage() {
 
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [note, setNote] = useState<NoteResponse | null>(null);
-  const [me, setMe] = useState<{ user: { email: string } } | null>(null);
+  const [me, setMe] = useState<ShellMe | null>(null);
 
   const path = splatPath ?? '';
 
@@ -30,7 +32,7 @@ export function NotaPage() {
 
     Promise.all([api.getMe(), api.getNote(slug, path)])
       .then(([meData, noteData]) => {
-        setMe({ user: { email: meData.user.email } });
+        setMe(toShellMe(meData, slug));
         setNote(noteData);
         setLoadState('loaded');
       })
@@ -52,7 +54,9 @@ export function NotaPage() {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header breadcrumb={breadcrumb} />
-        <main style={{ flex: 1 }} />
+        <main style={{ flex: 1 }}>
+          <LoadingSkeleton />
+        </main>
       </div>
     );
   }
@@ -62,7 +66,7 @@ export function NotaPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header user={me?.user} breadcrumb={breadcrumb} />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Nota no encontrada.</p>
+          <EmptyState>Nota no encontrada.</EmptyState>
         </main>
       </div>
     );
@@ -73,7 +77,7 @@ export function NotaPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header user={me?.user} breadcrumb={breadcrumb} />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Error al cargar. Recarga la página.</p>
+          <ErrorState>Error al cargar. Recarga la página.</ErrorState>
         </main>
       </div>
     );
@@ -93,7 +97,7 @@ export function NotaPage() {
     {
       label: 'Estado',
       value: metaPending ? 'procesando…' : 'Activa',
-      color: metaPending ? 'var(--muted)' : 'var(--ok-text)',
+      color: metaPending ? 'var(--fg-muted)' : 'var(--ok)',
     },
     ...(head?.hashShort ? [{ label: 'Hash', value: head.hashShort, mono: true }] : []),
     ...(head?.at ? [{ label: 'Editada', value: timeAgo(head.at), mono: true }] : []),
@@ -103,9 +107,15 @@ export function NotaPage() {
   ];
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Header user={me?.user} breadcrumb={breadcrumb} />
-
+    <AppShell
+      slug={slug ?? ''}
+      groupName={me?.group?.name ?? slug ?? ''}
+      role={me?.group?.role}
+      user={me?.user}
+      groupCount={me?.groupCount}
+      current="nota"
+      crumbs={[{ label: path }]}
+    >
       <div style={{ flex: 1, display: 'flex', flexWrap: 'wrap', gap: 0 }}>
         {/* Main article */}
         <main
@@ -131,7 +141,7 @@ export function NotaPage() {
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 12,
-                  color: 'var(--muted)',
+                  color: 'var(--fg-muted)',
                 }}
               >
                 {path}
@@ -144,7 +154,7 @@ export function NotaPage() {
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 11,
-                  color: 'var(--muted)',
+                  color: 'var(--fg-muted)',
                 }}
               >
                 Solo lectura · edita desde tu editor
@@ -167,13 +177,13 @@ export function NotaPage() {
 
             {/* Article content */}
             {metaPending ? (
-              <p style={{ color: 'var(--muted)', fontStyle: 'italic' }}>
+              <p style={{ color: 'var(--fg-muted)', fontStyle: 'italic' }}>
                 Procesando metadatos, el contenido estará listo en un momento…
               </p>
             ) : html ? (
               <NoteArticle html={html} />
             ) : (
-              <p style={{ color: 'var(--muted)' }}>Sin contenido.</p>
+              <p style={{ color: 'var(--fg-muted)' }}>Sin contenido.</p>
             )}
 
             {/* Backlinks */}
@@ -195,7 +205,7 @@ export function NotaPage() {
                     margin: '0 0 4px',
                     fontSize: 13,
                     fontWeight: 600,
-                    color: 'var(--muted)',
+                    color: 'var(--fg-muted)',
                   }}
                 >
                   Enlazada desde{' '}
@@ -222,7 +232,7 @@ export function NotaPage() {
                       textDecoration: 'none',
                     }}
                     onMouseEnter={(e) => {
-                      (e.currentTarget as HTMLElement).style.background = 'var(--bg2)';
+                      (e.currentTarget as HTMLElement).style.background = 'var(--surface)';
                     }}
                     onMouseLeave={(e) => {
                       (e.currentTarget as HTMLElement).style.background = 'transparent';
@@ -232,13 +242,13 @@ export function NotaPage() {
                       style={{
                         fontFamily: "'JetBrains Mono', monospace",
                         fontSize: 13,
-                        color: 'var(--text)',
+                        color: 'var(--fg)',
                       }}
                     >
                       {bl.path}
                     </code>
                     {bl.snippet && (
-                      <span style={{ fontSize: 14, lineHeight: 1.5, color: 'var(--muted)' }}>
+                      <span style={{ fontSize: 14, lineHeight: 1.5, color: 'var(--fg-muted)' }}>
                         {bl.snippet}
                       </span>
                     )}
@@ -273,7 +283,7 @@ export function NotaPage() {
                 fontWeight: 600,
                 letterSpacing: '0.04em',
                 textTransform: 'uppercase',
-                color: 'var(--muted)',
+                color: 'var(--fg-muted)',
               }}
             >
               Metadatos
@@ -287,6 +297,6 @@ export function NotaPage() {
           )}
         </aside>
       </div>
-    </div>
+    </AppShell>
   );
 }

@@ -51,11 +51,11 @@ function ActivityRow({ event, slug }: { event: ActivityEvent; slug: string }) {
         alignItems: 'start',
         padding: '12px 16px',
         borderBottom: '1px solid var(--border)',
-        color: 'var(--text)',
+        color: 'var(--fg)',
         textDecoration: 'none',
       }}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLElement).style.background = 'var(--bg2)';
+        (e.currentTarget as HTMLElement).style.background = 'var(--surface)';
       }}
       onMouseLeave={(e) => {
         (e.currentTarget as HTMLElement).style.background = 'transparent';
@@ -105,7 +105,7 @@ function ActivityRow({ event, slug }: { event: ActivityEvent; slug: string }) {
           style={{
             fontFamily: "'JetBrains Mono', monospace",
             fontSize: 12,
-            color: 'var(--muted)',
+            color: 'var(--fg-muted)',
           }}
         >
           {event.hashCorto && <>{event.hashCorto} · </>}
@@ -119,7 +119,7 @@ function ActivityRow({ event, slug }: { event: ActivityEvent; slug: string }) {
         style={{
           fontFamily: "'JetBrains Mono', monospace",
           fontSize: 12,
-          color: 'var(--muted)',
+          color: 'var(--fg-muted)',
           whiteSpace: 'nowrap',
           marginTop: 2,
         }}
@@ -143,7 +143,7 @@ export function ActivityFeed({
         style={{
           padding: '32px 16px',
           textAlign: 'center',
-          color: 'var(--muted)',
+          color: 'var(--fg-muted)',
           fontFamily: "'JetBrains Mono', monospace",
           fontSize: 13,
         }}
@@ -165,10 +165,10 @@ export function ActivityFeed({
           <div
             style={{
               padding: '8px 16px',
-              background: 'var(--bg2)',
+              background: 'var(--surface)',
               fontFamily: "'JetBrains Mono', monospace",
               fontSize: 12,
-              color: 'var(--muted)',
+              color: 'var(--fg-muted)',
               borderBottom: '1px solid var(--border)',
             }}
           >
@@ -195,7 +195,7 @@ export function ActivityFeed({
               borderRadius: 5,
               border: '1px solid var(--border)',
               background: 'transparent',
-              color: 'var(--text)',
+              color: 'var(--fg)',
               fontSize: 13,
               fontWeight: 500,
               cursor: loadingMore ? 'not-allowed' : 'pointer',
