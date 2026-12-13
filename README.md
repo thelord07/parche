@@ -644,12 +644,114 @@ dashboard can reach it since it's not listed anywhere, so this is harmless by
 construction, not a gap to close.
 
 **Dashboard warning** (owner/admin only, both gate modes) — the web app shows
-"N notas con posibles secretos" (open findings) and "Pendiente rotar
-credencial" (findings already resolved but not yet acknowledged), each row as
-`ruta · tipo · desde …`. **Never** the fingerprint or the value. The rule:
+"N notas · M hallazgos" (open findings, grouped by note on the client from
+`open.items`), "Pendiente rotar credencial" (findings already resolved but
+not yet acknowledged, also grouped by note) and a collapsible "Ignorados (N)"
+section (dismissed findings — see below). Each note row shows
+`ruta · N hallazgos: tipo ×c, tipo ×c`, expandable to the individual
+`kind · fecha` rows. **Never** the fingerprint or the value. The rule:
 *"Quitar el valor de la nota no lo borra del historial: rota la credencial."*
-A "Ya roté la credencial" button on each row calls
-`POST /api/web/g/:slug/secrets/:id/ack` (CSRF required, owner/admin only;
-idempotent, UPDATE-only). Nothing about an existing note — its content, raw
-blob, or history — is hidden because of a finding; `GET /api/web/g/:slug/note`
-and `/raw` work exactly as before.
+A "Ya roté la credencial" button (per finding) and "Ya roté todas" (per note)
+call `POST /api/web/g/:slug/secrets/:id/ack` (CSRF required, owner/admin
+only; idempotent, UPDATE-only) — **only on `pendingRotation`**, see "Ya roté"
+no-op below. Nothing about an existing note — its content, raw blob, or
+history — is hidden because of a finding; `GET /api/web/g/:slug/note` and
+`/raw` work exactly as before.
+
+**"Ya roté la credencial" on an open finding is a 409, not a no-op
+(PARCHE-014)** — `POST /api/web/g/:slug/secrets/:id/ack` returns `409
+{"error":"still_present", "message": "el valor sigue en la nota; quítalo o
+descártalo"}` when the finding's `resolved_at` is still `NULL` (the value is
+still in the live head). The dashboard no longer shows this button in `open`
+at all — it's only wired to `pendingRotation`, where `resolved_at` is always
+set and the ack keeps working exactly as before (idempotent, UPDATE-only).
+
+### Dismissing a finding ("No es un secreto") — PARCHE-014
+
+A dummy, a test value, or a false positive doesn't need to be rotated — it
+needs to stop being flagged. `secret_dismissals` records that decision **by
+fingerprint, for the whole group** (not per finding, per note, or per
+device): the same scoping the gate's `X-Parche-Secret-Allow` header already
+uses (R3 of PARCHE-012) — a dummy value is a dummy value in every note. One
+live row per `(group_id, fingerprint)` (`secret_dismissals_live_idx`, a
+**partial unique index** on `WHERE revoked_at IS NULL`, so re-dismissing
+after a revoke is never a constraint conflict).
+
+- `POST /api/web/g/:slug/secrets/:id/dismiss` `{reason, note?}` (owner/admin,
+  CSRF, `RL_WRITE`). `reason` is one of `dummy|test|false_positive|other`;
+  `note` is optional, ≤200 chars, and is itself scanned with `scanText` — a
+  `note` that looks like a secret is rejected with `422 secret_in_note`
+  (never logged, never echoed back). Idempotent: dismissing an
+  already-dismissed fingerprint returns `200` with the **existing**
+  `dismissalId`/`reason` and `alreadyDismissed: true` — it never overwrites
+  the original reason. Works on **both** `open` and `pendingRotation`
+  findings (the handler never filters by `resolved_at`) — dismissing a
+  `pendingRotation` row sends it to "Ignorados", **not** to "rotated": no
+  `acknowledged_at`/`acknowledged_by` is ever written by a dismiss. The
+  response never includes the `fingerprint`.
+- `POST /api/web/g/:slug/secrets/dismissals/:dismissalId/revoke` (owner/admin,
+  CSRF, `RL_WRITE`) — **any** owner/admin of the group can revoke, not only
+  the one who created it (group governance; `created_by` stays for audit).
+  Idempotent `UPDATE revoked_at` only — **never** touches `secret_findings`.
+  Consequence, accepted and documented: the revoke only knows
+  `(group_id, fingerprint)`, and that fingerprint can have rows that were
+  resolved for an unrelated, legitimate reason (a real rotation that happens
+  to share the same dummy value). A row that became resolved-but-unacked
+  *while* its fingerprint was dismissed reappears in "Pendiente rotar
+  credencial" after the revoke — known noise, not a bug: writing an ack here
+  would mean claiming someone rotated a credential they never rotated. It's
+  closed with a manual "Ya roté la credencial" click, same as any other row.
+- `GET /api/web/g/:slug/secrets` adds `dismissed: {count, items, hasMore,
+  total}`. Unlike `open`/`pendingRotation`, `count` and `total` are the
+  **same number** here (live dismissals of the group — there's no separate
+  "notes" granularity to report). Each item is `{dismissalId, kind, reason,
+  note, by, byFormerMember, at, paths, morePaths}` — `by` is a display name
+  (never the raw `user_id`), falling back to `"Usuario desconocido"` if the
+  creator's `users` row is somehow gone (a `LEFT JOIN`, never an
+  `innerJoin`); `byFormerMember` is `true` when the creator is no longer a
+  member — **a dismissal outlives its creator's membership** by design, so
+  "Ignorados" keeps showing and keeps letting any current owner/admin revoke
+  it. `paths` lists up to 20 live paths (`files.head_hash IS NOT NULL`,
+  `DISTINCT`) where that fingerprint currently has a finding, plus
+  `morePaths` for the rest — capped **in SQL** (`ROW_NUMBER() OVER
+  (PARTITION BY fingerprint …)`), never by slicing a JS array, so a
+  fingerprint shared by thousands of notes never materializes more than 20
+  rows. `open` and `pendingRotation` exclude any row whose fingerprint has a
+  live dismissal (`notDismissed`, a `NOT EXISTS` filter composed with the
+  existing `notRulesUpdate` predicate — never one replacing the other).
+  Never `fingerprint` anywhere in this payload.
+- **§C.1 decision (derived filter, not materialized state):** a dismissed
+  finding is **not** marked in `secret_findings` — it's excluded from `open`
+  and `pendingRotation` by the `notDismissed` filter above, at read time.
+  The row keeps being inserted/reopened/closed by `scan-path.ts`/`backfill.ts`
+  exactly as if PARCHE-014 didn't exist (0 extra queries per finding — the
+  reconciliation loop never needs to know about dismissals). This makes the
+  revoke a single `UPDATE revoked_at`, with findings reappearing in `open`
+  **immediately** (the filter is derived, so there's no need to wait for the
+  next scan) and *also* correctly on the next scan/backfill if content
+  changed meanwhile. Nothing is ever hidden in the database, only in the
+  read surfaces — audit stays intact.
+- **Gate (`blobs.ts`) parity (C.2)** — in `PARCHE_SECRET_GATE=block`, a
+  fingerprint with a live group dismissal is treated exactly like one
+  covered by the `X-Parche-Secret-Allow` header: the blob passes. The lookup
+  is capped at `MAX_DISMISSAL_LOOKUP = 100` **distinct fingerprints from the
+  blob being uploaded that the header doesn't already cover** — not by the
+  size of the group's dismissal table, which can have thousands of rows
+  without affecting this at all (the query is `WHERE group_id = ? AND
+  fingerprint IN (<=100 values from this blob>) AND revoked_at IS NULL`,
+  served by `secret_dismissals_live_idx`). Above the cap: `block` fails
+  closed with `422 secret_detected` without touching the database;
+  `report` (the default) logs `allowed:false` and accepts the blob exactly
+  as before — this never changes `report`'s behavior. When `allowed:true`,
+  the log gains `source: 'header' | 'group_dismissal'` (`'header'` only if
+  every finding was already exempted by the request's own header;
+  `'group_dismissal'` if the group's dismissal table was needed for at least
+  one) — still never a fingerprint, never the body.
+- **The only policy fail-open of the gate:** a web action (an owner/admin
+  clicking a button) now creates a persistent exemption with no expiry that
+  applies to every device of every member of the group — including
+  `editor`s who can't see or create dismissals, and devices added later.
+  There's no TTL and no periodic review; the only way back is a manual
+  revoke, and `created_by` plus the gate's `source: 'group_dismissal'` log
+  line are the audit trail. Out of scope for PARCHE-014, tracked as a known
+  limitation.

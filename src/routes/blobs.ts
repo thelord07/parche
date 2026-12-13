@@ -5,6 +5,7 @@ import { authenticate } from '../auth/plugin.js';
 import type { Config } from '../config.js';
 import { blobRefs } from '../db/schema.js';
 import { parseAllowHeader } from '../secrets/allow-header.js';
+import { lookupGroupDismissals } from '../secrets/group-dismissals.js';
 import { findingsPayload, kindsOf, SCAN_MAX_BYTES, scanBuffer } from '../secrets/scan-blob.js';
 import { isValidHash } from '../storage/blob-path.js';
 import {
@@ -113,11 +114,44 @@ export async function blobRoutes(app: FastifyInstance, opts: BlobPluginOptions):
         if (findings !== null && findings.length > 0) {
           const allowed = parseAllowHeader(request.headers['x-parche-secret-allow']);
           const kinds = kindsOf(findings);
-          const allAllowed = findings.every((f) => allowed.has(f.fingerprint));
+
+          // PARCHE-014 (S7/C.2) — un descarte de grupo ("No es un secreto")
+          // exime igual que la cabecera. Solo se consulta la base cuando la
+          // cabecera NO cubre ya todo (el caso común — blob limpio o header
+          // completo — nunca toca secret_dismissals, 0 queries nuevas).
+          const notAllowed = new Set(
+            findings.filter((f) => !allowed.has(f.fingerprint)).map((f) => f.fingerprint),
+          );
+
+          let allowedUnion = allowed;
+          let source: 'header' | 'group_dismissal' = 'header';
+          let tooMany = false;
+
+          if (notAllowed.size > 0) {
+            const lookup = lookupGroupDismissals(request.server.db, groupId, notAllowed);
+            tooMany = lookup.tooMany;
+            if (lookup.dismissed.size > 0) {
+              allowedUnion = new Set([...allowed, ...lookup.dismissed]);
+              source = 'group_dismissal';
+            }
+          }
+
+          // Por encima de MAX_DISMISSAL_LOOKUP (S7, bloqueante de ronda 1):
+          // nunca se arma un IN con potencialmente miles de parámetros — se
+          // falla cerrado (tratado como "no todos permitidos") y se loguea
+          // el salto sin fingerprints.
+          if (tooMany) {
+            request.log.warn(
+              { groupId, userId, deviceId, kinds, allowed: false, reason: 'too_many_findings' },
+              'blob: secret gate skipped group-dismissal lookup (too many findings)',
+            );
+          }
+
+          const allAllowed = !tooMany && findings.every((f) => allowedUnion.has(f.fingerprint));
 
           if (allAllowed) {
             request.log.info(
-              { groupId, userId, deviceId, kinds, allowed: true },
+              { groupId, userId, deviceId, kinds, allowed: true, source },
               'blob: secret allowlisted',
             );
           } else if (secretGate === 'block') {
@@ -125,14 +159,16 @@ export async function blobRoutes(app: FastifyInstance, opts: BlobPluginOptions):
               { groupId, userId, deviceId, kinds, allowed: false },
               'blob rejected: secret_detected',
             );
-            // PARCHE-013 — `findings` proyecta solo {kind,fingerprint} (nunca
-            // `line`/`path`/el valor), topado a MAX_FINDINGS_IN_RESPONSE y
-            // priorizando las no exentas. `kinds` se mantiene sin tope por
-            // compatibilidad con clientes 1.15.0 (ver scan-blob.ts).
+            // PARCHE-013/014 — `findings` proyecta solo {kind,fingerprint}
+            // (nunca `line`/`path`/el valor), topado a MAX_FINDINGS_IN_RESPONSE
+            // y priorizando las no exentas. `allowedUnion` (header ∪
+            // descartes de grupo) es lo que realmente se rechazó, para que
+            // la priorización sea coherente con el gate (S7). `kinds` se
+            // mantiene sin tope por compatibilidad con clientes 1.15.0.
             return reply.status(422).send({
               error: 'secret_detected',
               kinds,
-              findings: findingsPayload(findings, allowed),
+              findings: findingsPayload(findings, allowedUnion),
             });
           } else {
             request.log.warn(

@@ -1715,6 +1715,98 @@ hasta que alguien lo acuse con "Ya roté la credencial".
     `[seed-cya] hallazgo resuelto-sin-acuse sembrado para '${ROTATED_PATH}' (pendingRotation)\n`,
   );
 
+  // PARCHE-014 (S8, revisión ronda 1, no bloqueante) — una SEGUNDA fila
+  // resuelta-sin-acuse en la MISMA nota: con una sola fila, GWT-7 ("Ya roté
+  // todas" por nota) no se puede probar — hace falta ≥ 2 hallazgos
+  // pendientes en la misma nota. Otro kind/valor de juguete → otro
+  // fingerprint. Solo INSERT, idempotente (onConflictDoNothing), nada se
+  // borra ni se actualiza.
+  const rotatedKind2 = 'parche-token';
+  // Valor de juguete construido por concatenación (nunca como literal único
+  // completo) — lección de PARCHE-013: GitHub push protection bloquea el
+  // push de fixtures con la forma literal de una llave real.
+  const rotatedToyValue2 = 'pch_'.concat('qaOldRotatedToken'.padEnd(22, '9'));
+  const rotatedFingerprint2 = sha256hex(`${rotatedKind2}\n${rotatedToyValue2}`).slice(0, 12);
+
+  db.insert(secretFindings)
+    .values({
+      groupId,
+      path: ROTATED_PATH,
+      hash: sha256hex(Buffer.from(rotatedContent, 'utf8')),
+      kind: rotatedKind2,
+      fingerprint: rotatedFingerprint2,
+      foundAt: foundAtPast,
+      resolvedAt: resolvedAtPast,
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+    })
+    .onConflictDoNothing()
+    .run();
+  process.stdout.write(
+    `[seed-cya] segundo hallazgo resuelto-sin-acuse sembrado para '${ROTATED_PATH}' (GWT-7)\n`,
+  );
+
+  // -----------------------------------------------------------------------
+  // 12. PARCHE-014 (S8/AC-2) — security/dummies-qa.md: UNA nota con 4
+  //     hallazgos, 2 PARES del mismo kind (no 4 kinds distintos como
+  //     credenciales-viejas.md). Reproduce exactamente lo que Joys vio
+  //     ("parecen duplicados pero son valores distintos del mismo tipo en
+  //     la misma nota"). El seed NO inserta hallazgos a mano aquí: los
+  //     genera el backfill al arrancar el server (ejercita el camino real).
+  //     Valores construidos por CONCATENACIÓN, nunca como literal único
+  //     completo (lección de PARCHE-013 / GitHub push protection).
+  // -----------------------------------------------------------------------
+  const DUMMIES_PATH = 'security/dummies-qa.md';
+  const awsDummy1 = 'AKIA'.concat('QADUMMY'.padEnd(16, '1'));
+  const awsDummy2 = 'AKIA'.concat('QADUMMY'.padEnd(16, '2'));
+  const tokenDummy1 = 'pch_'.concat('qaDummyTokenAAA'.padEnd(22, '1'));
+  const tokenDummy2 = 'pch_'.concat('qaDummyTokenBBB'.padEnd(22, '2'));
+
+  const dummiesContent = `---
+title: Dummies de QA (de juguete, para PARCHE-014)
+tags: [tema/seguridad]
+project: security-audit
+---
+
+# Dummies de QA — SOLO valores de juguete
+
+Esta nota existe a propósito para AC-2 de PARCHE-014: una sola nota con
+**4 hallazgos** repartidos en **2 pares del mismo tipo** — para comprobar
+que el dashboard agrupa por nota y no muestra "parecen duplicados" cuando en
+realidad son valores DISTINTOS del mismo tipo. Ninguno de estos valores es
+una credencial viva.
+
+## AWS access keys de ejemplo (2, distintas)
+
+- ${awsDummy1}
+- ${awsDummy2}
+
+## Tokens de parche de ejemplo (2, distintos)
+
+- ${tokenDummy1}
+- ${tokenDummy2}
+
+Quitar un valor de esta nota no lo borra del historial: la acción correcta
+es "No es un secreto" (son de juguete) o rotar la credencial si fuera real.
+`;
+
+  if (!noteExists(DUMMIES_PATH)) {
+    await seedNote(
+      db,
+      blobsDir,
+      groupId,
+      qaDevice.userId,
+      qaDevice.deviceId,
+      DUMMIES_PATH,
+      dummiesContent,
+      nextSeq(),
+      new Date().toISOString(),
+    );
+    process.stdout.write(`[seed-cya] '${DUMMIES_PATH}' sembrada (4 hallazgos, 2 pares)\n`);
+  } else {
+    process.stdout.write(`[seed-cya] '${DUMMIES_PATH}' ya existe, saltando\n`);
+  }
+
   raw.close();
   process.stdout.write(`[seed-cya] listo. Total seqs usados: ${seq}\n`);
   process.stdout.write(

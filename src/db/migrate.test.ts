@@ -22,6 +22,7 @@ const EXPECTED_TABLES = [
   'file_meta',
   'secret_findings',
   'secret_scan_state',
+  'secret_dismissals',
 ];
 
 describe('migration files are additive-only', () => {
@@ -149,6 +150,32 @@ describe('migration upgrade path', () => {
         .prepare('PRAGMA table_info(secret_scan_state)')
         .all() as Array<{ name: string }>;
       expect(secretScanStateColumns.map((c) => c.name)).toContain('rules_version');
+    } finally {
+      raw.close();
+    }
+  });
+
+  it('una base migrada solo hasta 0004 (PARCHE-013) recibe secret_dismissals sin pérdida (PARCHE-014, matriz 1)', () => {
+    const upTo0004 = migrationsCopy(tmp, (entries) => entries.filter((e) => e.idx <= 4));
+    const raw = new Database(':memory:');
+    try {
+      migrate(drizzle(raw), { migrationsFolder: upTo0004 });
+      expect(tableNames(raw)).not.toContain('secret_dismissals');
+
+      // Seed a finding before the 0005 migration, as a stand-in for a
+      // PARCHE-013 base with real data — must survive the upgrade untouched.
+      raw.exec(
+        `INSERT INTO groups (id, slug, name, seq_counter, created_at) VALUES ('g1','g1','G1',0,'now')`,
+      );
+      raw.exec(
+        `INSERT INTO secret_findings (group_id, path, hash, kind, fingerprint, found_at) VALUES ('g1','p.md','${'a'.repeat(64)}','k','fp123456789a','now')`,
+      );
+
+      runMigrations(raw);
+
+      expect(tableNames(raw)).toEqual([...EXPECTED_TABLES].sort());
+      const row = raw.prepare('SELECT * FROM secret_findings WHERE group_id = ?').get('g1');
+      expect(row).toBeDefined();
     } finally {
       raw.close();
     }

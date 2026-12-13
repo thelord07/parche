@@ -5,7 +5,7 @@
 import { Readable } from 'node:stream';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { files, secretFindings, secretScanState } from '../db/schema.js';
+import { files, secretDismissals, secretFindings, secretScanState } from '../db/schema.js';
 import {
   cleanupDir,
   makeApp,
@@ -1635,6 +1635,341 @@ describe('runSecretScan — selección acotada por índice (A14)', () => {
     }>;
     const detail = plan.map((row) => row.detail).join(' | ');
     expect(detail).toMatch(/USING INDEX/);
+
+    await app.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PARCHE-014 (matriz 3) — memoria por fingerprint contra el backfill/escaneo.
+// Las aserciones de "no abierto" se hacen contra GET /secrets (la superficie
+// de lectura), no contra SELECT directos sobre secret_findings: por la
+// decisión de §2 del plan la fila SIGUE en la tabla, solo se oculta en las
+// superficies de lectura.
+// ---------------------------------------------------------------------------
+describe('PARCHE-014 — memoria de descartes de grupo contra el backfill (matriz 3)', () => {
+  let dataDir: string;
+
+  beforeEach(async () => {
+    dataDir = await makeTempDataDir();
+  });
+
+  afterEach(async () => {
+    await cleanupDir(dataDir);
+  });
+
+  async function getSecrets(app: Awaited<ReturnType<typeof makeApp>>, cookie: string) {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/web/g/dismiss-backfill-grp/secrets',
+      cookies: { parche_session: cookie },
+    });
+    return res.json<{
+      open: { items: Array<{ path: string }> };
+      pendingRotation: { items: Array<{ path: string; id: number }> };
+    }>();
+  }
+
+  it('fingerprint descartado: una nota NUEVA con el mismo valor no aparece abierta tras runSecretScan', async () => {
+    const app = await makeApp(dataDir);
+    await app.ready();
+    const group = await seedGroupWithDevice(app, { slug: 'dismiss-backfill-grp' });
+    const ownerSession = seedWebSession(app, group.userId);
+
+    const secret = 'AKIAIOSFODNN7EXAMPLE';
+    const hash1 = 'a'.repeat(64);
+    const blobs = new Map([[hash1, `value: ${secret}\n`]]);
+    const storage = makeTestStorage(blobs);
+
+    app.db
+      .insert(files)
+      .values({
+        groupId: group.groupId,
+        path: 'first.md',
+        pathKey: 'first.md',
+        headHash: hash1,
+        headSeq: 1,
+      })
+      .run();
+
+    const secretScanStatus: SecretScanStatus = { scan: 'idle' };
+    await runSecretScan({ db: app.db, storage, secretScanStatus });
+
+    const found = app.db
+      .select()
+      .from(secretFindings)
+      .where(eq(secretFindings.groupId, group.groupId))
+      .all();
+    expect(found).toHaveLength(1);
+    const fingerprint = found[0]!.fingerprint;
+    const kind = found[0]!.kind;
+
+    // Descartar ese fingerprint a nivel de grupo (equivalente a POST .../dismiss).
+    app.db
+      .insert(secretDismissals)
+      .values({
+        groupId: group.groupId,
+        fingerprint,
+        kind,
+        reason: 'dummy',
+        createdBy: group.userId,
+        createdAt: new Date().toISOString(),
+      })
+      .run();
+
+    // Una NOTA NUEVA con el MISMO valor — distinta ruta, mismo fingerprint.
+    const hash2 = 'b'.repeat(64);
+    blobs.set(hash2, `otro valor: ${secret}\n`);
+    app.db
+      .insert(files)
+      .values({
+        groupId: group.groupId,
+        path: 'second.md',
+        pathKey: 'second.md',
+        headHash: hash2,
+        headSeq: 2,
+      })
+      .run();
+
+    await runSecretScan({ db: app.db, storage, secretScanStatus });
+
+    // La fila SÍ existe en la base (nunca se oculta en la tabla)...
+    const allFound = app.db
+      .select()
+      .from(secretFindings)
+      .where(eq(secretFindings.groupId, group.groupId))
+      .all();
+    expect(allFound.some((r) => r.path === 'second.md')).toBe(true);
+
+    // ...pero la superficie de lectura no la muestra como abierta.
+    const body = await getSecrets(app, ownerSession);
+    expect(body.open.items.some((i) => i.path === 'second.md')).toBe(false);
+    expect(body.open.items.some((i) => i.path === 'first.md')).toBe(false);
+
+    await app.close();
+  });
+
+  it('fingerprint descartado: una VERSIÓN NUEVA de la misma nota (hash distinto, mismo valor) tampoco reabre', async () => {
+    const app = await makeApp(dataDir);
+    await app.ready();
+    const group = await seedGroupWithDevice(app, { slug: 'dismiss-backfill-grp' });
+    const ownerSession = seedWebSession(app, group.userId);
+
+    const secret = 'AKIAIOSFODNN7EXAMPLE';
+    const hash1 = 'c'.repeat(64);
+    const blobs = new Map([[hash1, `value: ${secret}\n`]]);
+    const storage = makeTestStorage(blobs);
+
+    app.db
+      .insert(files)
+      .values({
+        groupId: group.groupId,
+        path: 'note.md',
+        pathKey: 'note.md',
+        headHash: hash1,
+        headSeq: 1,
+      })
+      .run();
+
+    const secretScanStatus: SecretScanStatus = { scan: 'idle' };
+    await runSecretScan({ db: app.db, storage, secretScanStatus });
+
+    const found = app.db
+      .select()
+      .from(secretFindings)
+      .where(eq(secretFindings.groupId, group.groupId))
+      .get();
+    expect(found).toBeDefined();
+
+    app.db
+      .insert(secretDismissals)
+      .values({
+        groupId: group.groupId,
+        fingerprint: found!.fingerprint,
+        kind: found!.kind,
+        reason: 'test',
+        createdBy: group.userId,
+        createdAt: new Date().toISOString(),
+      })
+      .run();
+
+    // Nueva versión de LA MISMA nota: mismo path, hash nuevo, pero el mismo
+    // valor de secreto reaparece junto con texto distinto alrededor.
+    const hash2 = 'd'.repeat(64);
+    blobs.set(hash2, `# nota editada\nvalue: ${secret}\nmás contenido\n`);
+    app.db
+      .update(files)
+      .set({ headHash: hash2, headSeq: 2 })
+      .where(and(eq(files.groupId, group.groupId), eq(files.path, 'note.md')))
+      .run();
+
+    await runSecretScan({ db: app.db, storage, secretScanStatus });
+
+    const body = await getSecrets(app, ownerSession);
+    expect(body.open.items.some((i) => i.path === 'note.md')).toBe(false);
+
+    await app.close();
+  });
+
+  it('revocar reabre de inmediato (filtro derivado) y sigue abierto tras el siguiente runSecretScan', async () => {
+    const app = await makeApp(dataDir);
+    await app.ready();
+    const group = await seedGroupWithDevice(app, { slug: 'dismiss-backfill-grp' });
+    const ownerSession = seedWebSession(app, group.userId);
+
+    const secret = 'AKIAIOSFODNN7EXAMPLE';
+    const hash1 = 'e'.repeat(64);
+    const storage = makeTestStorage(new Map([[hash1, `value: ${secret}\n`]]));
+
+    app.db
+      .insert(files)
+      .values({
+        groupId: group.groupId,
+        path: 'revive.md',
+        pathKey: 'revive.md',
+        headHash: hash1,
+        headSeq: 1,
+      })
+      .run();
+
+    const secretScanStatus: SecretScanStatus = { scan: 'idle' };
+    await runSecretScan({ db: app.db, storage, secretScanStatus });
+
+    const found = app.db
+      .select()
+      .from(secretFindings)
+      .where(eq(secretFindings.groupId, group.groupId))
+      .get();
+    expect(found).toBeDefined();
+
+    const [dismissal] = app.db
+      .insert(secretDismissals)
+      .values({
+        groupId: group.groupId,
+        fingerprint: found!.fingerprint,
+        kind: found!.kind,
+        reason: 'dummy',
+        createdBy: group.userId,
+        createdAt: new Date().toISOString(),
+      })
+      .returning({ id: secretDismissals.id })
+      .all();
+
+    let body = await getSecrets(app, ownerSession);
+    expect(body.open.items.some((i) => i.path === 'revive.md')).toBe(false);
+
+    // Revocar: UPDATE revoked_at, nunca DELETE.
+    app.db
+      .update(secretDismissals)
+      .set({ revokedAt: new Date().toISOString() })
+      .where(eq(secretDismissals.id, dismissal!.id))
+      .run();
+
+    // Reabre de inmediato — filtro derivado, sin esperar ningún escaneo.
+    body = await getSecrets(app, ownerSession);
+    expect(body.open.items.some((i) => i.path === 'revive.md')).toBe(true);
+
+    // Y sigue abierto después del siguiente runSecretScan (la reconciliación
+    // no se entera del descarte/revoke — nunca tocó secret_findings).
+    await runSecretScan({ db: app.db, storage, secretScanStatus });
+    body = await getSecrets(app, ownerSession);
+    expect(body.open.items.some((i) => i.path === 'revive.md')).toBe(true);
+
+    await app.close();
+  });
+
+  it('un hallazgo PREEXISTENTE resuelto-sin-acuse que comparte fingerprint queda oculto mientras está descartado y reaparece en pendingRotation tras revocar, con acknowledged_* en NULL', async () => {
+    const app = await makeApp(dataDir);
+    await app.ready();
+    const group = await seedGroupWithDevice(app, { slug: 'dismiss-backfill-grp' });
+    const ownerSession = seedWebSession(app, group.userId);
+
+    // Simula security/credencial-rotada.md: un hallazgo YA resuelto (la
+    // credencial fue rotada de verdad) pero sin acuse todavía — este es el
+    // patrón que seed-cya.ts siembra y que el plan (S4, ronda 2) dice que
+    // NUNCA debe tocarse por un dismiss/revoke de un valor que comparte el
+    // mismo fingerprint por casualidad (un dummy de juguete, por ejemplo).
+    const now = new Date().toISOString();
+    const fingerprint = 'sharedfp0001';
+    const kind = 'aws-access-key';
+
+    app.db
+      .insert(files)
+      .values({
+        groupId: group.groupId,
+        path: 'security/credencial-rotada.md',
+        pathKey: 'security/credencial-rotada.md',
+        headHash: 'f'.repeat(64),
+        headSeq: 1,
+      })
+      .run();
+    const [preExisting] = app.db
+      .insert(secretFindings)
+      .values({
+        groupId: group.groupId,
+        path: 'security/credencial-rotada.md',
+        hash: 'f'.repeat(64),
+        kind,
+        fingerprint,
+        foundAt: now,
+        resolvedAt: now, // ya resuelta (rotada de verdad)
+        acknowledgedAt: null, // sin acuse todavía
+        acknowledgedBy: null,
+      })
+      .returning()
+      .all();
+    expect(preExisting).toBeDefined();
+
+    // Confirmar que aparece en pendingRotation ANTES del descarte.
+    let body = await getSecrets(app, ownerSession);
+    expect(body.pendingRotation.items.some((i) => i.path === 'security/credencial-rotada.md')).toBe(
+      true,
+    );
+
+    // Alguien descarta ESE MISMO fingerprint (por ejemplo porque lo vio en
+    // otra nota como un dummy, sin saber que coincide con esta rotación real).
+    const [dismissal] = app.db
+      .insert(secretDismissals)
+      .values({
+        groupId: group.groupId,
+        fingerprint,
+        kind,
+        reason: 'dummy',
+        createdBy: group.userId,
+        createdAt: now,
+      })
+      .returning({ id: secretDismissals.id })
+      .all();
+
+    body = await getSecrets(app, ownerSession);
+    expect(body.pendingRotation.items.some((i) => i.path === 'security/credencial-rotada.md')).toBe(
+      false,
+    );
+
+    // Revocar: el ruido documentado y aceptado por S4 — la fila reaparece en
+    // pendingRotation pidiendo rotar algo que ya se rotó, SIN que el revoke
+    // haya escrito ningún acuse falso.
+    app.db
+      .update(secretDismissals)
+      .set({ revokedAt: new Date().toISOString() })
+      .where(eq(secretDismissals.id, dismissal!.id))
+      .run();
+
+    body = await getSecrets(app, ownerSession);
+    expect(body.pendingRotation.items.some((i) => i.path === 'security/credencial-rotada.md')).toBe(
+      true,
+    );
+
+    const rowAfter = app.db
+      .select({
+        acknowledgedAt: secretFindings.acknowledgedAt,
+        acknowledgedBy: secretFindings.acknowledgedBy,
+      })
+      .from(secretFindings)
+      .where(eq(secretFindings.id, preExisting!.id))
+      .get();
+    expect(rowAfter?.acknowledgedAt).toBeNull();
+    expect(rowAfter?.acknowledgedBy).toBeNull();
 
     await app.close();
   });

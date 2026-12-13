@@ -65,7 +65,7 @@ src/
   config.ts           # zod env schema + loadConfig + ConfigError
   version.ts          # VERSION leído de package.json
   test-helpers.ts     # makeTempDataDir, makeApp, makeConfig, cleanupDir, seedGroupWithDevice
-  no-destructive.test.ts  # verifica que no hay DELETE/db.delete/Map.delete en código de dominio
+  no-destructive.test.ts  # verifica que no hay DELETE/db.delete/Map.delete en código de dominio (incluye la revocación de descartes de secretos — siempre UPDATE revoked_at, PARCHE-014)
   no-schema-dup.test.ts   # verifica que no se redefinen schemas de @chamba/core
   auth/
     plugin.ts         # registerAuth, authenticate preHandler, requireCan(action), RequestAuth
@@ -79,7 +79,7 @@ src/
   db/
     client.ts         # openDb → { db: AppDb, raw: RawDb }
     migrate.ts        # runMigrations(rawDb)
-    schema.ts         # tablas drizzle: users, groups, members, devices, invites, files, changes, blobRefs
+    schema.ts         # tablas drizzle: users, groups, members, devices, invites, files, changes, blobRefs, secretFindings, secretScanState, secretDismissals
     migrations/       # SQL migrations numeradas — generarlas solo con `drizzle-kit generate`; nunca editar `when` del journal a mano (PARCHE-007A-HOTFIX)
   storage/
     storage-port.ts         # StoragePort interface + error classes
@@ -98,15 +98,16 @@ src/
     push.ts                     # POST /api/g/:slug/push (auth + can('write'))
     push.test.ts
     web/
-      secrets.ts                # GET .../secrets + POST .../secrets/:id/ack (owner/admin, PARCHE-012)
+      secrets.ts                # GET .../secrets (+ bloque dismissed) + POST .../ack, .../:id/dismiss, .../dismissals/:id/revoke (owner/admin, PARCHE-012/014)
   secrets/
     node-hash.ts        # NodeHash implements HashPort (node:crypto) — para scanText
     scan-blob.ts         # scanBuffer/kindsOf/findingsPayload — gate del PUT, delega el criterio de qué escanear a shouldScanContent() de core (rama estricta sin path; rama lossy sin tope con gatePath para .md/.canvas/.base/.svg)
     allow-header.ts      # parseAllowHeader — X-Parche-Secret-Allow
+    group-dismissals.ts  # lookupGroupDismissals — lookup acotado (MAX_DISMISSAL_LOOKUP=100) de descartes de grupo para el gate (PARCHE-014)
     rules-version.ts     # RULES_VERSION — versión de @chamba/core instalada (define de tsup en build, fallback de node_modules en runtime; nunca lanza)
     semver-compare.ts    # isSemverGreater — rollback safety para el cierre por rules_update
     scan-status.ts       # SecretScanStatus (scan: idle|running|done + rulesVersion/pending/scanned)
-    scan-path.ts         # scanHeadForPath/resolveAllForPath — reconciliación por ruta, resolved_reason
+    scan-path.ts         # scanHeadForPath/resolveAllForPath — reconciliación por ruta, resolved_reason (los descartes NO la alteran — PARCHE-014, ver cabecera del módulo)
     backfill.ts          # runSecretScan/startSecretScanBackground — arranque idempotente, paginado por keyset
 web/                # SPA React (Vite, TypeScript, react-router-dom v6)
   index.html
@@ -144,7 +145,7 @@ deploy/
 | `PARCHE_TRUST_PROXY` | `` (vacío) | IPs/CIDRs de proxy confiables para `X-Forwarded-For`. En producción Docker: `172.28.0.1` |
 | `PARCHE_SECRET_GATE` | `report` | `report\|block` — gate de secretos en `PUT /api/blob/:hash` (PARCHE-012/PARCHE-013). `block` solo tras: 1) todo el equipo con cliente chamba `≥1.15.1`, 2) este servidor desplegado — ver README "Deployment order" |
 
-## Modelo de datos (13 tablas)
+## Modelo de datos (14 tablas)
 
 | Tabla | Descripción |
 |---|---|
@@ -161,6 +162,7 @@ deploy/
 | `file_meta` | Metadata extraída por archivo vivo (title, summary, tags, conflict_of, …) |
 | `secret_findings` | Hallazgos del escáner de secretos (PARCHE-012/PARCHE-013): PK `id`, UNIQUE `(group_id,path,kind,fingerprint)`, `resolved_at`/`resolved_reason`/`acknowledged_at`/`acknowledged_by` — nunca el valor del secreto. `resolved_reason='rules_update'` cuando el cierre fue por cambio de reglas (contenido intacto); `null` en insert/reopen/cierre normal |
 | `secret_scan_state` | Último `(ruta, hash, rules_version)` ya escaneado por el backfill/hook de secretos — idempotencia O(cambios); `rules_version` dispara un re-escaneo completo cuando la versión de `@chamba/core` instalada cambia (PARCHE-013) |
+| `secret_dismissals` | "No es un secreto" (PARCHE-014): descartes por `(group_id, fingerprint)` a nivel de GRUPO — nunca del hallazgo puntual. `revoked_at`, nunca DELETE; índice único parcial `(group_id,fingerprint) WHERE revoked_at IS NULL` permite re-descartar tras revocar. `created_by` SÍ lleva FK a `users` (divergencia consciente de `secret_findings.acknowledged_by`, ver `schema.ts`). `secret_findings` nunca se toca por un descarte — las superficies de lectura (`GET /secrets`, el gate de `blobs.ts`) lo excluyen con un filtro derivado |
 
 ## Advertencia de seguridad
 
@@ -169,6 +171,7 @@ deploy/
 - Tokens: `revoked_at` en `devices`
 - Membresía: `removed_at` en `members`
 - Archivos eliminados: tombstone `head_hash = null` en `files`
+- Descartes de secretos: `revoked_at` en `secret_dismissals` (PARCHE-014)
 
 Nada se borra físicamente de la base de datos. Esta regla no es negociable.
 
@@ -190,6 +193,16 @@ el texto del blob. El `fingerprint` (PARCHE-013) **sí** viaja en el `422` de
 contenido que ese mismo device acaba de enviar (ya conoce los valores); sigue
 sin viajar al cliente **web** — el payload de `/api/web/g/:slug/secrets` no
 cambia. `src/no-console-secrets.test.ts` cubre también `secrets/` y `meta/`.
+
+**PARCHE-014** — el gate de `blobs.ts` ahora también exime por descarte de
+grupo (`secret_dismissals`), no solo por la cabecera `X-Parche-Secret-Allow`.
+Cuando `allowed: true` el log añade `source: 'header' | 'group_dismissal'`
+(ningún campo más) para que cada PUT que pasó por un descarte sea auditable.
+El bloque `dismissed` del `GET` (lista "Ignorados") tampoco lleva
+`fingerprint`: solo `dismissalId` (opaco), `kind`, `reason`, `note`, `by`/
+`byFormerMember` y las rutas donde ese valor aparece — nunca el valor ni el
+hash que lo identifica. El cuerpo del `422 secret_in_note` de
+`POST .../secrets/:id/dismiss` tampoco repite la `note` rechazada.
 
 ## Autenticación
 

@@ -9,6 +9,35 @@
  * Nunca ve ni emite el valor de un secreto: solo `kind`/`line`/`fingerprint`
  * de `Finding` (core) viajan por aquí, y de `Finding` solo `kind`+`fingerprint`
  * llegan a la base.
+ *
+ * PARCHE-014 (A2/C.1 — decisión documentada, no una pregunta de producto) —
+ * la reconciliación de este módulo NO CAMBIA con los descartes
+ * (`secret_dismissals`): sigue insertando/reabriendo/cerrando filas de
+ * `secret_findings` según el contenido, exactamente como hoy. Un hallazgo
+ * descartado deja de estar "abierto" porque ninguna SUPERFICIE DE LECTURA
+ * (`GET /secrets`, el gate de `blobs.ts`) lo trata como abierto — nunca
+ * porque esta reconciliación lo oculte o lo salte.
+ *
+ * Por qué (en orden de peso, ver `secrets.ts` y el plan §2 para el detalle):
+ * 1. El descarte es un hecho de GRUPO por fingerprint, no del hallazgo
+ *    puntual — el mismo valor puede vivir en rutas que este módulo aún no ha
+ *    visto. Materializar el descarte aquí obligaría a un barrido al
+ *    descartar y otro inverso al revocar.
+ * 2. El revoke es un solo `UPDATE revoked_at` en `secret_dismissals` y los
+ *    hallazgos reaparecen en `open` de inmediato (filtro derivado en
+ *    `secrets.ts`) sin esperar a que este módulo vuelva a correr.
+ * 3. `resolvedAt`/`resolvedReason` siguen significando exactamente lo que
+ *    significan hoy (el head avanzó a un blob sin ese hallazgo, o
+ *    `rules_update` tras 013) — nunca "descartado".
+ *
+ * PROHIBIDO (hot-path, ver cabecera de `backfill.ts`): ninguna consulta a
+ * `secret_dismissals` dentro del bucle por hallazgo de `reconcileFindings` ni
+ * del bucle por ruta de `scanHeadForPath`/`runSecretScan`. Si alguna lógica
+ * futura necesitara esa información aquí, debe cargarse el set de
+ * fingerprints descartados del grupo UNA SOLA VEZ por lote (los lotes de 500
+ * que ya existen en `backfill.ts`), nunca por fila — exactamente el patrón
+ * que ya usa `lookupGroupDismissals` en `group-dismissals.ts` para el gate
+ * de `blobs.ts` (una query acotada, nunca una por hallazgo).
  */
 import type { Finding } from '@chamba/core';
 import { isScannable } from '@chamba/core';
