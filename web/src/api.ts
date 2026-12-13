@@ -144,6 +144,20 @@ export interface NoteHead {
   deviceLabel: string;
 }
 
+/** PARCHE-016 — entrada del índice "En esta nota" (h2–h4, ids `h-<slug>`). */
+export interface NoteTocEntry {
+  level: 2 | 3 | 4;
+  text: string;
+  id: string;
+}
+
+/** PARCHE-016 — enlace saliente (wikilink o nota incrustada). */
+export interface NoteOutlink {
+  target: string;
+  path: string | null;
+  exists: boolean;
+}
+
 export interface NoteResponse {
   path: string;
   title: string | null;
@@ -152,7 +166,23 @@ export interface NoteResponse {
   head: NoteHead | null;
   versions: NoteVersion[];
   backlinks: NoteBacklink[];
+  toc: NoteTocEntry[];
+  outlinks: NoteOutlink[];
   html: SanitizedHtml;
+}
+
+/**
+ * PARCHE-016 — vista previa de un wikilink. Nunca trae el cuerpo.
+ * `secrets` solo llega a owner/admin cuando la nota tiene hallazgos abiertos
+ * (y entonces `summary` es null para todos los roles).
+ */
+export interface NotePreview {
+  path: string;
+  title: string | null;
+  summary: string | null;
+  type: string | null;
+  updatedAt: string | null;
+  secrets?: 'open';
 }
 
 export interface NoteVersionContent {
@@ -357,10 +387,21 @@ export const api = {
 
   /** Returns the note with server-rendered sanitized html (O1). */
   getNote: (slug: string, path: string) =>
-    apiFetch<Omit<NoteResponse, 'html'> & { html: string }>(
-      `/api/web/g/${slug}/note?path=${encodeURIComponent(path)}`,
-      'GET',
-    ).then((r) => ({ ...r, html: r.html as SanitizedHtml })),
+    apiFetch<
+      Omit<NoteResponse, 'html' | 'toc' | 'outlinks'> & {
+        html: string;
+        toc?: NoteResponse['toc'];
+        outlinks?: NoteResponse['outlinks'];
+      }
+    >(`/api/web/g/${slug}/note?path=${encodeURIComponent(path)}`, 'GET').then((r) => ({
+      ...r,
+      toc: r.toc ?? [],
+      outlinks: r.outlinks ?? [],
+      html: r.html as SanitizedHtml,
+    })),
+
+  getNotePreview: (slug: string, path: string) =>
+    apiFetch<NotePreview>(`/api/web/g/${slug}/preview?path=${encodeURIComponent(path)}`, 'GET'),
 
   getNoteVersion: (slug: string, path: string, seq: number) =>
     apiFetch<NoteVersionContent>(

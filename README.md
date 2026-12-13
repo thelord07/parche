@@ -755,3 +755,18 @@ after a revoke is never a constraint conflict).
   revoke, and `created_by` plus the gate's `source: 'group_dismissal'` log
   line are the audit trail. Out of scope for PARCHE-014, tracked as a known
   limitation.
+
+### Link preview and open findings (Q3) — PARCHE-016
+
+`GET /api/web/g/:slug/preview?path=` (the wikilink hover card) applies rule Q3:
+if the note has **open** secret findings (`resolved_at IS NULL`, live file, not
+dismissed), `summary` is `null` for every role. Owner/admin also get
+`secrets: "open"`. For editor/reader the response cannot be told apart from
+that of a note with no summary (no extra field — never `secrets: false`).
+
+**Scope: this protects the preview only.** `GET /api/web/g/:slug/note` still
+returns `meta.summary` (and the body) to every member who can read the group,
+so a reader who compares `/note` with `/preview` can infer that a note has open
+findings. No value, line or fingerprint leaks (rule A4 holds): the body is
+already readable by any member. Hiding notes with open findings from
+editor/reader altogether is tracked as a separate ticket.

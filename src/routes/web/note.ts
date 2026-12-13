@@ -7,8 +7,14 @@ import type { WebUser } from '../../auth/web-session.js';
 import { blobRefs, changes, devices, fileMeta, files, users } from '../../db/schema.js';
 import { pairLineDiff } from '../../meta/diff.js';
 import { updateFileMetaFromBlob } from '../../meta/file-meta.js';
-import { renderNote } from '../../meta/render.js';
+import {
+  collectNoteEmbeds,
+  EMBED_MAX_SOURCE_BYTES,
+  type RenderResult,
+  renderNoteFull,
+} from '../../meta/render.js';
 import type { StoragePort } from '../../storage/storage-port.js';
+import { hasOpenSecretFindings, isOwnerOrAdmin } from './secrets.js';
 
 // Allowed extensions for /raw — never text/html
 const RAW_CONTENT_TYPES: Record<string, string> = {
@@ -31,6 +37,18 @@ const RL_READ = {
   config: {
     rateLimit: {
       max: 300,
+      timeWindow: '1 minute',
+      keyGenerator: (req: { cookies: Record<string, string | undefined> }) =>
+        req.cookies?.['parche_session'] ?? 'anon',
+    },
+  },
+};
+
+/** PARCHE-016 — hover previews: one request per wikilink hovered, cached per session in the web. */
+const RL_PREVIEW = {
+  config: {
+    rateLimit: {
+      max: 120,
       timeWindow: '1 minute',
       keyGenerator: (req: { cookies: Record<string, string | undefined> }) =>
         req.cookies?.['parche_session'] ?? 'anon',
@@ -69,6 +87,35 @@ async function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
   }
   return Buffer.concat(chunks);
+}
+
+/**
+ * PARCHE-016 — content of the notes embedded with `![[nota]]`: only live files
+ * of THIS group, at most EMBED_MAX_NOTES (collectNoteEmbeds caps the list) and
+ * EMBED_MAX_SOURCE_BYTES each. A note over the cap is left out: the renderer
+ * shows the box with the link only.
+ */
+async function loadEmbeds(
+  app: FastifyInstance,
+  storage: StoragePort,
+  groupId: string,
+  paths: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const p of paths) {
+    const row = app.db
+      .select({ headHash: files.headHash })
+      .from(files)
+      .where(and(eq(files.groupId, groupId), eq(files.path, p), isNotNull(files.headHash)))
+      .get();
+    if (!row?.headHash) continue;
+    const size = await storage.size(row.headHash);
+    if (size === null || size > EMBED_MAX_SOURCE_BYTES) continue;
+    const stream = await storage.get(row.headHash);
+    if (!stream) continue;
+    out.set(p, (await readStream(stream)).toString('utf8'));
+  }
+  return out;
 }
 
 export interface NoteRouteOpts {
@@ -215,13 +262,16 @@ export async function noteRoutes(app: FastifyInstance, opts: NoteRouteOpts): Pro
           .map((f) => f.path),
       );
 
-      // Render HTML
-      let html = '';
+      // Render HTML (+ TOC and outgoing links, PARCHE-016)
+      let rendered: RenderResult = { html: '' as RenderResult['html'], toc: [], outlinks: [] };
       const blobStream = await storage.get(fileRow.headHash);
       if (blobStream) {
         const content = (await readStream(blobStream)).toString('utf8');
-        html = renderNote(content, slug, knownPaths);
+        const embedPaths = collectNoteEmbeds(content, knownPaths, path);
+        const embeds = await loadEmbeds(app, storage, groupId, embedPaths);
+        rendered = renderNoteFull(content, slug, knownPaths, { selfPath: path, embeds });
       }
+      const { html, toc, outlinks } = rendered;
 
       const tags = meta?.tagsJson ? (JSON.parse(meta.tagsJson) as string[]) : [];
 
@@ -270,7 +320,83 @@ export async function noteRoutes(app: FastifyInstance, opts: NoteRouteOpts): Pro
           deviceLabel: v.deviceLabel,
         })),
         backlinks,
+        toc,
+        outlinks,
         html,
+      });
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // GET /api/web/g/:slug/preview?path=  (PARCHE-016 — hovercard de wikilinks)
+  // Mismos permisos que /note. Solo metadatos de file_meta: NUNCA el cuerpo.
+  // Q3: si la nota tiene hallazgos de secretos abiertos, el resumen se oculta
+  // para todos; solo owner/admin reciben además `secrets: 'open'`. Para
+  // editor/reader la respuesta es idéntica a la de una nota sin resumen.
+  // -------------------------------------------------------------------------
+  app.get<{ Params: { slug: string }; Querystring: { path?: string } }>(
+    '/api/web/g/:slug/preview',
+    { preHandler: [requireWebGroup('read')], ...RL_PREVIEW },
+    async (request, reply) => {
+      const { groupId, role } = request.webGroup!;
+      const path = request.query.path ?? '';
+
+      if (!isSafePath(path)) {
+        return reply.status(400).send({ error: 'invalid_path' });
+      }
+
+      const fileRow = app.db
+        .select({ headHash: files.headHash, headSeq: files.headSeq })
+        .from(files)
+        .where(and(eq(files.groupId, groupId), eq(files.path, path), isNotNull(files.headHash)))
+        .get();
+      if (!fileRow?.headHash) {
+        return reply.status(404).send({ error: 'not_found' });
+      }
+
+      let meta = app.db
+        .select({
+          hash: fileMeta.hash,
+          title: fileMeta.title,
+          summary: fileMeta.summary,
+          type: fileMeta.type,
+        })
+        .from(fileMeta)
+        .where(and(eq(fileMeta.groupId, groupId), eq(fileMeta.path, path)))
+        .get();
+      if (!meta || meta.hash !== fileRow.headHash) {
+        await updateFileMetaFromBlob(
+          { db: app.db, storage, log: app.log as { warn: (m: string, o?: unknown) => void } },
+          groupId,
+          path,
+          fileRow.headHash,
+        );
+        meta = app.db
+          .select({
+            hash: fileMeta.hash,
+            title: fileMeta.title,
+            summary: fileMeta.summary,
+            type: fileMeta.type,
+          })
+          .from(fileMeta)
+          .where(and(eq(fileMeta.groupId, groupId), eq(fileMeta.path, path)))
+          .get();
+      }
+
+      const head = app.db
+        .select({ at: changes.at })
+        .from(changes)
+        .where(and(eq(changes.groupId, groupId), eq(changes.seq, fileRow.headSeq)))
+        .get();
+
+      const secretsOpen = hasOpenSecretFindings(app.db, groupId, path);
+      return reply.status(200).send({
+        path,
+        title: meta?.title ?? null,
+        summary: secretsOpen ? null : (meta?.summary ?? null),
+        type: meta?.type ?? null,
+        updatedAt: head?.at ?? null,
+        ...(secretsOpen && isOwnerOrAdmin(role) ? { secrets: 'open' as const } : {}),
       });
     },
   );

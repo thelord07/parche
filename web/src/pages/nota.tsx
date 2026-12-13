@@ -1,21 +1,26 @@
 /** Note page: /g/:slug/n/* (splat — paths with '/' and spaces/ñ)
- *  Layout: header + (main article + backlinks | aside metadata + history)
- *  Responsive: 1280 = two-column; 390 = stacked
+ *  Layout: header + (main article + backlinks | aside: índice, enlaces salientes, metadata, history)
+ *  Responsive: 1280 = two-column; 390 = stacked, with the índice collapsible above the article.
+ *  PARCHE-016: ids of the page's own headings use the `nota-` prefix — `h-…` is
+ *  reserved for the note's headings and footnotes (server-generated).
  */
 
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, type NoteResponse } from '../api.ts';
 import { AppShell, type ShellMe, toShellMe } from '../components/app-shell.tsx';
 import { Header } from '../components/header.tsx';
 import { HistoryList } from '../components/history-list.tsx';
 import { MetadataList } from '../components/metadata-list.tsx';
 import { NoteArticle } from '../components/note-article.tsx';
+import { NoteToc, NoteTocMobile, useActiveHeading } from '../components/note-toc.tsx';
 import { EmptyState, ErrorState, LoadingSkeleton } from '../components/states.tsx';
 import { StatusBadge } from '../components/status-badge.tsx';
 import { timeAgo } from '../lib/time.ts';
 
 type LoadState = 'loading' | 'loaded' | 'error' | '404';
+
+const EMPTY_TOC: NoteResponse['toc'] = [];
 
 export function NotaPage() {
   const { slug, '*': splatPath } = useParams<{ slug: string; '*': string }>();
@@ -26,6 +31,8 @@ export function NotaPage() {
   const [me, setMe] = useState<ShellMe | null>(null);
 
   const path = splatPath ?? '';
+  const location = useLocation();
+  const activeHeading = useActiveHeading(note?.toc ?? EMPTY_TOC);
 
   useEffect(() => {
     if (!slug || !path) return;
@@ -47,6 +54,18 @@ export function NotaPage() {
         }
       });
   }, [slug, path, navigate]);
+
+  // `#h-…` in the URL (TOC link, [[nota#Sección]]): scroll once the note is rendered.
+  useEffect(() => {
+    if (loadState !== 'loaded' || !note || !location.hash) return;
+    let id = location.hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {
+      return;
+    }
+    document.getElementById(id)?.scrollIntoView({ block: 'start' });
+  }, [loadState, note, location.hash]);
 
   const breadcrumb = [{ label: slug ?? '', href: `/g/${slug}` }, { label: path }];
 
@@ -83,7 +102,7 @@ export function NotaPage() {
     );
   }
 
-  const { title, meta, head, versions, backlinks, html, metaPending } = note;
+  const { title, meta, head, versions, backlinks, html, metaPending, toc, outlinks } = note;
 
   const tags = meta?.tags.filter((t) => t.startsWith('tema/')) ?? [];
 
@@ -181,79 +200,49 @@ export function NotaPage() {
                 Procesando metadatos, el contenido estará listo en un momento…
               </p>
             ) : html ? (
-              <NoteArticle html={html} />
+              <>
+                <NoteTocMobile toc={toc} active={activeHeading} />
+                <NoteArticle html={html} slug={slug ?? ''} />
+              </>
             ) : (
               <p style={{ color: 'var(--fg-muted)' }}>Sin contenido.</p>
             )}
 
             {/* Backlinks */}
             {backlinks.length > 0 && (
-              <section
-                aria-labelledby="h-bl"
-                style={{
-                  marginTop: 24,
-                  paddingTop: 24,
-                  borderTop: '1px solid var(--border)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
-                <h2
-                  id="h-bl"
-                  style={{
-                    margin: '0 0 4px',
-                    fontSize: 13,
-                    fontWeight: 600,
-                    color: 'var(--fg-muted)',
-                  }}
-                >
-                  Enlazada desde{' '}
-                  <span
-                    style={{
-                      fontFamily: "'JetBrains Mono', monospace",
-                      fontWeight: 400,
-                    }}
+              <section aria-labelledby="nota-bl" className="note-backlinks">
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <h2
+                    id="nota-bl"
+                    className="disp"
+                    style={{ margin: 0, fontSize: 17, fontWeight: 600 }}
                   >
-                    {backlinks.length}
-                  </span>
-                </h2>
-                {backlinks.map((bl) => (
-                  <Link
-                    key={bl.path}
-                    to={`/g/${slug}/n/${bl.path}`}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 2,
-                      padding: '10px 12px',
-                      border: '1px solid var(--border)',
-                      borderRadius: 5,
-                      textDecoration: 'none',
-                    }}
-                    onMouseEnter={(e) => {
-                      (e.currentTarget as HTMLElement).style.background = 'var(--surface)';
-                    }}
-                    onMouseLeave={(e) => {
-                      (e.currentTarget as HTMLElement).style.background = 'transparent';
-                    }}
-                  >
-                    <code
-                      style={{
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: 13,
-                        color: 'var(--fg)',
-                      }}
+                    Notas que enlazan aquí
+                  </h2>
+                  <span className="count">{backlinks.length}</span>
+                </div>
+                <div className="note-backlinks-grid">
+                  {backlinks.map((bl) => (
+                    <Link
+                      key={bl.path}
+                      to={`/g/${slug}/n/${bl.path}`}
+                      className="note-card"
+                      style={{ padding: '12px 14px', gap: 6 }}
                     >
-                      {bl.path}
-                    </code>
-                    {bl.snippet && (
-                      <span style={{ fontSize: 14, lineHeight: 1.5, color: 'var(--fg-muted)' }}>
-                        {bl.snippet}
-                      </span>
-                    )}
-                  </Link>
-                ))}
+                      <strong style={{ fontSize: 14 }}>
+                        {bl.title ?? bl.path.split('/').pop()}
+                      </strong>
+                      <code className="mono faint" style={{ fontSize: 12 }}>
+                        {bl.path}
+                      </code>
+                      {bl.snippet && (
+                        <span className="muted" style={{ fontSize: 13 }}>
+                          {bl.snippet}
+                        </span>
+                      )}
+                    </Link>
+                  ))}
+                </div>
               </section>
             )}
           </div>
@@ -261,6 +250,7 @@ export function NotaPage() {
 
         {/* Aside: metadata + history */}
         <aside
+          className="note-aside"
           style={{
             flex: '1 1 300px',
             minWidth: 0,
@@ -270,13 +260,38 @@ export function NotaPage() {
             gap: 32,
           }}
         >
+          <NoteToc toc={toc} active={activeHeading} />
+
+          {outlinks.length > 0 && (
+            <section aria-labelledby="nota-out" className="note-outlinks">
+              <h2 id="nota-out" className="eyebrow" style={{ margin: 0 }}>
+                Enlaces salientes · {outlinks.length}
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 13 }}>
+                {outlinks.map((o) =>
+                  o.exists && o.path ? (
+                    <Link key={o.path} className="nav-item" to={`/g/${slug}/n/${o.path}`}>
+                      <span className="dot" aria-hidden="true" />
+                      <span className="grow">{o.target}</span>
+                    </Link>
+                  ) : (
+                    <span key={`?${o.target}`} className="nav-item is-broken">
+                      <span className="dot dot-broken" aria-hidden="true" />
+                      <span className="grow">{o.target} · no existe</span>
+                    </span>
+                  ),
+                )}
+              </div>
+            </section>
+          )}
+
           {/* Metadata section */}
           <section
-            aria-labelledby="h-meta"
+            aria-labelledby="nota-meta"
             style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
           >
             <h2
-              id="h-meta"
+              id="nota-meta"
               style={{
                 margin: 0,
                 fontSize: 12,

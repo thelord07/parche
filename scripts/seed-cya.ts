@@ -1087,6 +1087,94 @@ es rotar la credencial (en este caso, nada que rotar — son valores de juguete)
   },
 ];
 
+// PARCHE-016 — nota fixture de QA para la lectura: usa todas las construcciones
+// (callouts de los 4 tipos, mermaid, código con archivo, tareas, tabla, índice,
+// wikilinks con vista previa, nota incrustada con sección, enlace muerto, nota al pie).
+const LECTURA_NOTES: NoteFixture[] = [
+  {
+    path: 'lectura/fixture-lectura.md',
+    content: `---
+title: Fixture de lectura (QA PARCHE-016)
+type: plan
+summary: Nota de prueba con todas las construcciones de lectura de parche.
+tags: [tema/qa]
+project: parche
+work_item: PARCHE-016
+---
+
+# Fixture de lectura
+
+Esta nota existe para el QA visual de la lectura[^1]. Enlaza a [[decisiones/adr-001]],
+a [[security/credenciales-viejas]] (con hallazgos de secretos abiertos) y a una nota que
+todavía no existe: [[mapa-scorm-pendiente]].
+
+> [!note] Nota
+> Un callout informativo con **negritas** y \`código\`.
+
+> [!tip] Consejo
+> Los alias también funcionan: \`important\`, \`hint\`, \`success\`.
+
+> [!warning]- Atención (plegado)
+> No migrar en horario de clases. Este callout empieza cerrado.
+
+> [!danger]+ Peligro
+> Nunca pegues un token real en una nota.
+
+## Flujo por inscripción
+
+\`\`\`mermaid
+flowchart LR
+  A[Inscripción] --> B{¿Tiene progreso?}
+  B -- sí --> C[Leer JSONB]
+  B -- no --> D[Crear registro]
+  C --> E[Responder]
+  D --> E
+\`\`\`
+
+## Migración
+
+La columna nueva entra con valor por defecto, así que el despliegue no bloquea la tabla.
+
+\`\`\`ts migrations/20261211_scorm_state.ts
+import type { Knex } from 'knex';
+
+// CREATE INDEX CONCURRENTLY no corre dentro de una transacción
+export const config = { transaction: false };
+
+export async function up(knex: Knex): Promise<void> {
+  await knex.schema.alterTable('enrollments', (t) => {
+    t.jsonb('scorm_state').notNullable().defaultTo('{}');
+  });
+}
+\`\`\`
+
+### Fases
+
+| Fase | Qué | Estado |
+| --- | --- | --- |
+| 1 | Columna JSONB | hecha |
+| 2 | Backfill nocturno | en curso |
+| 3 | Lectura desde JSONB | pendiente |
+
+### Pendientes
+
+- [x] Columna creada con valor por defecto
+- [ ] El reporte por cohorte lee del JSONB
+- [ ] Avisar a [[onboarding/README]] antes del corte
+
+## Decisión relacionada
+
+![[adr-001#Consecuencias]]
+
+## Notas
+
+Un párrafo más para que el índice tenga dónde moverse al hacer scroll.
+
+[^1]: SCORM 1.2 limita \`cmi.suspend_data\` a 4 096 caracteres.
+`,
+  },
+];
+
 // Conflict copy content (divergente del original)
 const FLUJO_LOGIN_CONFLICT_CONTENT = `---
 title: Flujo de login (versión conflicto)
@@ -1360,6 +1448,7 @@ async function main() {
     ...ONBOARDING_NOTES,
     ...API_NOTES,
     ...SECURITY_NOTES,
+    ...LECTURA_NOTES,
   ];
 
   const baseAt = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(); // 30 days ago

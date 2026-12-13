@@ -75,6 +75,8 @@ const ALL_ENDPOINTS = [
   '/api/web/g/grp-a3/topics/education',
   // PARCHE-012
   '/api/web/g/grp-a3/secrets',
+  // PARCHE-016
+  '/api/web/g/grp-a3/preview?path=test.md',
 ];
 
 describe('A3 (all endpoints): security matrix', () => {
