@@ -116,7 +116,7 @@ describe('NotaPage', () => {
 
     renderNota();
     await waitFor(() => {
-      expect(screen.getByText(/enlazada desde/i)).toBeInTheDocument();
+      expect(screen.getByText(/notas que enlazan aquí/i)).toBeInTheDocument();
       expect(screen.getByText('onboarding/setup-local.md')).toBeInTheDocument();
       expect(screen.getByText(/ver \[\[flujo-login\]\]/i)).toBeInTheDocument();
     });

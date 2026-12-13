@@ -147,9 +147,12 @@ export function HistoryList({ slug, path, versions, headSeq }: HistoryListProps)
   }
 
   return (
-    <section aria-labelledby="h-hist" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <section
+      aria-labelledby="nota-hist"
+      style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+    >
       <h2
-        id="h-hist"
+        id="nota-hist"
         style={{
           margin: 0,
           fontSize: 12,

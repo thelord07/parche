@@ -66,7 +66,7 @@ const dismissBodySchema = z.object({
   note: z.string().max(200).optional(),
 });
 
-function isOwnerOrAdmin(role: string): boolean {
+export function isOwnerOrAdmin(role: string): boolean {
   return role === 'owner' || role === 'admin';
 }
 
@@ -93,6 +93,34 @@ const notDismissed = sql`NOT EXISTS (
     AND ${secretDismissals.fingerprint} = ${secretFindings.fingerprint}
     AND ${secretDismissals.revokedAt} IS NULL
 )`;
+
+/**
+ * PARCHE-016 (Q3) — ¿la ruta viva tiene algún hallazgo ABIERTO? Mismo criterio
+ * que la lista `open` de `GET /secrets`: sin `resolved_at`, archivo vivo y sin
+ * descarte de grupo vivo. Devuelve solo un booleano: nunca kind, línea ni
+ * fingerprint (A4). Quien lo llame decide si el rol puede saberlo.
+ */
+export function hasOpenSecretFindings(db: AppDb, groupId: string, path: string): boolean {
+  const row = db
+    .select({ id: secretFindings.id })
+    .from(secretFindings)
+    .innerJoin(
+      files,
+      and(eq(files.groupId, secretFindings.groupId), eq(files.path, secretFindings.path)),
+    )
+    .where(
+      and(
+        eq(secretFindings.groupId, groupId),
+        eq(secretFindings.path, path),
+        isNull(secretFindings.resolvedAt),
+        isNotNull(files.headHash),
+        notDismissed,
+      ),
+    )
+    .limit(1)
+    .get();
+  return row !== undefined;
+}
 
 interface DismissedItemRow {
   dismissalId: number;
