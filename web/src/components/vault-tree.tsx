@@ -103,20 +103,20 @@ function NodeRow({
           padding: `0 8px 0 ${indent}px`,
           borderRadius: 4,
           cursor: 'pointer',
-          color: 'var(--text)',
+          color: 'var(--fg)',
           fontFamily: "'JetBrains Mono', monospace",
           fontSize: 13,
           userSelect: 'none',
           outline: 'none',
         }}
         onFocus={(e) => {
-          e.currentTarget.style.background = 'var(--card)';
+          e.currentTarget.style.background = 'var(--surface)';
         }}
         onBlur={(e) => {
           e.currentTarget.style.background = 'transparent';
         }}
         onMouseEnter={(e) => {
-          e.currentTarget.style.background = 'var(--bg2)';
+          e.currentTarget.style.background = 'var(--surface)';
         }}
         onMouseLeave={(e) => {
           e.currentTarget.style.background = 'transparent';
@@ -143,7 +143,9 @@ function NodeRow({
           </svg>
           {folder.name}/
         </span>
-        <span style={{ color: 'var(--muted)', fontSize: 12, flexShrink: 0 }}>{folder.count}</span>
+        <span style={{ color: 'var(--fg-muted)', fontSize: 12, flexShrink: 0 }}>
+          {folder.count}
+        </span>
       </span>
     );
   }
@@ -164,8 +166,8 @@ function NodeRow({
         height: 28,
         padding: `0 8px 0 ${indent}px`,
         borderRadius: 4,
-        background: isActive ? 'var(--card)' : 'transparent',
-        color: isActive ? 'var(--text)' : 'var(--muted)',
+        background: isActive ? 'var(--surface)' : 'transparent',
+        color: isActive ? 'var(--fg)' : 'var(--fg-muted)',
         fontFamily: "'JetBrains Mono', monospace",
         fontSize: 13,
         textDecoration: 'none',
@@ -175,12 +177,12 @@ function NodeRow({
         textOverflow: 'ellipsis',
       }}
       onMouseEnter={(e) => {
-        if (!isActive) (e.currentTarget as HTMLElement).style.background = 'var(--bg2)';
-        (e.currentTarget as HTMLElement).style.color = 'var(--text)';
+        if (!isActive) (e.currentTarget as HTMLElement).style.background = 'var(--surface)';
+        (e.currentTarget as HTMLElement).style.color = 'var(--fg)';
       }}
       onMouseLeave={(e) => {
         if (!isActive) (e.currentTarget as HTMLElement).style.background = 'transparent';
-        (e.currentTarget as HTMLElement).style.color = isActive ? 'var(--text)' : 'var(--muted)';
+        (e.currentTarget as HTMLElement).style.color = isActive ? 'var(--fg)' : 'var(--fg-muted)';
       }}
     >
       {(node as FileNode).title ?? node.name}
@@ -353,7 +355,7 @@ export function VaultTree({ slug }: VaultTreeProps) {
         aria-label="Árbol del vault"
         style={{
           padding: '8px',
-          color: 'var(--muted)',
+          color: 'var(--fg-muted)',
           fontFamily: "'JetBrains Mono', monospace",
           fontSize: 12,
         }}
@@ -393,7 +395,7 @@ export function VaultTree({ slug }: VaultTreeProps) {
                   padding: `0 8px 0 ${8 + (depth + 1) * 18}px`,
                   height: 24,
                   lineHeight: '24px',
-                  color: 'var(--muted)',
+                  color: 'var(--fg-muted)',
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 12,
                 }}
@@ -416,7 +418,7 @@ export function VaultTree({ slug }: VaultTreeProps) {
       style={{ display: 'flex', flexDirection: 'column' }}
     >
       {roots.length === 0 ? (
-        <span style={{ padding: '8px 16px', color: 'var(--muted)', fontSize: 13 }}>
+        <span style={{ padding: '8px 16px', color: 'var(--fg-muted)', fontSize: 13 }}>
           Sin archivos
         </span>
       ) : (

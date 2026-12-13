@@ -52,7 +52,7 @@ export function NoteArticle({ html }: NoteArticleProps) {
       style={{
         fontSize: 16,
         lineHeight: 1.65,
-        color: 'var(--text)',
+        color: 'var(--fg)',
       }}
     />
   );

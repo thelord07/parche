@@ -61,40 +61,16 @@ function Shape({ kind }: { kind: BadgeKind }) {
   );
 }
 
-const COLORS: Record<BadgeKind, { color: string; borderColor: string }> = {
-  ok: {
-    color: 'var(--ok-text)',
-    borderColor: 'oklch(0.77 0.11 165 / 0.45)',
-  },
-  pending: {
-    color: 'var(--muted)',
-    borderColor: 'var(--border)',
-  },
-  warn: {
-    color: 'var(--warn-text)',
-    borderColor: 'oklch(0.83 0.11 88 / 0.45)',
-  },
+const CLASSES: Record<BadgeKind, string> = {
+  ok: 'badge badge-md b-ok',
+  pending: 'badge badge-md',
+  warn: 'badge badge-md b-warn',
 };
 
+/** Clases `.badge` de theme.css (PARCHE-015); siempre texto + forma. */
 export function StatusBadge({ kind, label }: StatusBadgeProps) {
-  const { color, borderColor } = COLORS[kind];
-
   return (
-    <span
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        height: 22,
-        padding: '0 8px',
-        border: `1px solid ${borderColor}`,
-        borderRadius: 4,
-        color,
-        fontFamily: "'JetBrains Mono', monospace",
-        fontSize: 11,
-        whiteSpace: 'nowrap',
-      }}
-    >
+    <span className={CLASSES[kind]}>
       <Shape kind={kind} />
       {label}
     </span>

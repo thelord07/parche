@@ -105,12 +105,12 @@ export function ConfirmDialog({
           maxWidth: 440,
           borderRadius: 8,
           border: '1px solid var(--border)',
-          background: 'var(--card)',
+          background: 'var(--surface)',
           padding: 24,
           display: 'flex',
           flexDirection: 'column',
           gap: 20,
-          boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
+          boxShadow: 'var(--sh-2)',
         }}
       >
         <p
@@ -119,7 +119,7 @@ export function ConfirmDialog({
             margin: 0,
             fontSize: 15,
             lineHeight: 1.55,
-            color: 'var(--text)',
+            color: 'var(--fg)',
           }}
         >
           {message}
@@ -137,7 +137,7 @@ export function ConfirmDialog({
               borderRadius: 5,
               border: '1px solid var(--border)',
               background: 'transparent',
-              color: 'var(--text)',
+              color: 'var(--fg)',
               fontSize: 13,
               fontWeight: 500,
               cursor: 'pointer',
@@ -155,7 +155,7 @@ export function ConfirmDialog({
               padding: '0 16px',
               borderRadius: 5,
               border: '1px solid transparent',
-              background: 'var(--warn-text)',
+              background: 'var(--warn)',
               color: 'var(--bg)',
               fontSize: 13,
               fontWeight: 600,

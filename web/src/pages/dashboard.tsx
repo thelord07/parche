@@ -16,12 +16,13 @@ import {
   type TopicsResponse,
 } from '../api.ts';
 import { ActivityFeed } from '../components/activity-feed.tsx';
+import { AppShell } from '../components/app-shell.tsx';
 import { useCopy } from '../components/copyable.tsx';
 import { DISMISS_REASON_LABELS, DismissDialog } from '../components/dismiss-dialog.tsx';
 import { Header } from '../components/header.tsx';
 import { SecretsBanner } from '../components/secrets-banner.tsx';
+import { EmptyState, ErrorState, LoadingSkeleton } from '../components/states.tsx';
 import { StatusBadge } from '../components/status-badge.tsx';
-import { VaultTree } from '../components/vault-tree.tsx';
 import { avatarBg, timeAgo } from '../lib/time.ts';
 
 type LoadState = 'loading' | 'loaded' | 'error' | '404';
@@ -63,7 +64,7 @@ function MemberAvatars({ members }: { members: SummaryResponse['members'] }) {
             marginLeft: 8,
             fontFamily: "'JetBrains Mono', monospace",
             fontSize: 12,
-            color: 'var(--muted)',
+            color: 'var(--fg-muted)',
           }}
         >
           +{rest}
@@ -78,14 +79,14 @@ function SyncBlock() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 8px' }}>
-      <span style={{ fontSize: 12, color: 'var(--muted)' }}>Sincroniza desde tu editor</span>
+      <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>Sincroniza desde tu editor</span>
       <div
         style={{
           display: 'flex',
           alignItems: 'stretch',
           border: '1px solid var(--border)',
           borderRadius: 5,
-          background: 'var(--bg2)',
+          background: 'var(--surface)',
           overflow: 'hidden',
         }}
       >
@@ -117,7 +118,7 @@ function SyncBlock() {
             border: 0,
             borderLeft: '1px solid var(--border)',
             background: 'transparent',
-            color: copied ? 'var(--ok-text)' : 'var(--muted)',
+            color: copied ? 'var(--ok)' : 'var(--fg-muted)',
             cursor: 'pointer',
           }}
         >
@@ -175,7 +176,10 @@ export function DashboardPage() {
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [topics, setTopics] = useState<TopicsResponse | null>(null);
-  const [me, setMe] = useState<{ user: { email: string } } | null>(null);
+  const [me, setMe] = useState<{
+    user: { email: string; name?: string };
+    groupCount: number;
+  } | null>(null);
 
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -184,8 +188,6 @@ export function DashboardPage() {
 
   const [conflictRows, setConflictRows] = useState<ConflictRow[]>([]);
   const [secrets, setSecrets] = useState<SecretsResponse | null>(null);
-  const [vaultOpen, setVaultOpen] = useState(false);
-  const vaultRef = useRef<HTMLDetailsElement>(null);
 
   // PARCHE-014 — diálogo de "No es un secreto".
   const [dismissTarget, setDismissTarget] = useState<DismissTarget | null>(null);
@@ -205,7 +207,10 @@ export function DashboardPage() {
 
     Promise.all([api.getMe(), api.getSummary(slug), api.getActivity(slug), api.getTopics(slug)])
       .then(([meData, summaryData, activityData, topicsData]) => {
-        setMe({ user: { email: meData.user.email } });
+        setMe({
+          user: { email: meData.user.email, name: meData.user.name },
+          groupCount: meData.groups.length,
+        });
         setSummary(summaryData);
         setEvents(activityData.events);
         setHasMore(activityData.hasMore);
@@ -421,7 +426,9 @@ export function DashboardPage() {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header />
-        <main style={{ flex: 1 }} />
+        <main style={{ flex: 1 }}>
+          <LoadingSkeleton />
+        </main>
       </div>
     );
   }
@@ -431,7 +438,7 @@ export function DashboardPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header user={me?.user} />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Parche no encontrado.</p>
+          <EmptyState>Parche no encontrado.</EmptyState>
         </main>
       </div>
     );
@@ -442,7 +449,7 @@ export function DashboardPage() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <Header user={me?.user} />
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>Error al cargar. Recarga la página.</p>
+          <ErrorState>Error al cargar. Recarga la página.</ErrorState>
         </main>
       </div>
     );
@@ -450,7 +457,6 @@ export function DashboardPage() {
 
   const { group, notes, conflicts, lastChangeAt, members } = summary;
   const isOwnerOrAdmin = group.role === 'owner' || group.role === 'admin';
-  const hasTopics = (topics?.nodes.length ?? 0) > 0;
 
   // Build conflict link: if 1 conflict, link directly to the copy's view path.
   // If multiple, no single link — the banner renders a dropdown list instead.
@@ -460,9 +466,18 @@ export function DashboardPage() {
       : null;
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Header user={me?.user} breadcrumb={[{ label: group.name }]} />
-
+    <AppShell
+      slug={slug ?? ''}
+      groupName={group.name}
+      role={group.role}
+      user={me?.user}
+      groupCount={me?.groupCount}
+      current="resumen"
+      conflicts={conflicts}
+      securityCount={isOwnerOrAdmin && secrets ? secrets.open.total : undefined}
+      topics={topics?.nodes}
+      noteCount={notes}
+    >
       {/* Hero section */}
       <section
         style={{
@@ -506,7 +521,7 @@ export function DashboardPage() {
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
                 fontSize: 12,
-                color: 'var(--muted)',
+                color: 'var(--fg-muted)',
               }}
             >
               {lastChangeAt ? `último sync ${timeAgo(lastChangeAt)}` : 'sin cambios'} · {notes}{' '}
@@ -515,425 +530,265 @@ export function DashboardPage() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          {/* Member avatars — linked to Miembros page (B-FE5) */}
-          <Link
-            to={`/g/${slug}/miembros`}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              textDecoration: 'none',
-            }}
-          >
-            <MemberAvatars members={members} />
-            <span
-              style={{
-                fontSize: 13,
-                color: 'var(--muted)',
-                fontFamily: "'JetBrains Mono', monospace",
-              }}
-            >
-              Miembros
-            </span>
-          </Link>
-
-          {isOwnerOrAdmin && (
-            <Link
-              to={`/g/${slug}/invitar`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                height: 36,
-                padding: '0 14px',
-                borderRadius: 5,
-                background: 'var(--accent)',
-                color: 'var(--bg)',
-                fontSize: 14,
-                fontWeight: 600,
-                textDecoration: 'none',
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.25"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              Invitar
-            </Link>
-          )}
+        {/* Avatares de miembros. El enlace a Miembros y "Invitar" viven en el
+            shell (barra lateral / barra superior, PARCHE-015). */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
+          <MemberAvatars members={members} />
+          <div style={{ minWidth: 260 }}>
+            <SyncBlock />
+          </div>
         </div>
       </section>
 
-      {/* Body: aside + main */}
-      <div style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'stretch' }}>
-        {/* Mobile vault toggle (hidden on wide screens via inline trick) */}
-        <details
-          ref={vaultRef}
-          open={vaultOpen}
-          onToggle={(e) => setVaultOpen((e.currentTarget as HTMLDetailsElement).open)}
-          style={{
-            width: '100%',
-            borderBottom: '1px solid var(--border)',
-          }}
-          className="vault-mobile"
-        >
-          <summary
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '12px 24px',
-              cursor: 'pointer',
-              listStyle: 'none',
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: 13,
-              userSelect: 'none',
-            }}
-          >
-            <span>
-              Vault · <span style={{ color: 'var(--muted)' }}>{notes} notas</span>
-            </span>
-            <span style={{ color: 'var(--muted)' }}>{vaultOpen ? '▲' : '›'}</span>
-          </summary>
-          <div style={{ padding: '0 0 16px' }}>
-            {slug && <VaultTree slug={slug} />}
-            <div style={{ padding: '16px 16px 0' }}>
-              <SyncBlock />
-            </div>
-          </div>
-        </details>
-
-        {/* Desktop aside (always visible on wide) */}
-        <aside
-          aria-label="Árbol del vault"
-          style={{
-            flex: '1 1 260px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16,
-            padding: '20px 16px',
-            borderRight: '1px solid var(--border)',
-          }}
-          className="vault-desktop"
-        >
+      {/* Main: activity (el árbol del vault y los temas viven en la barra lateral del shell) */}
+      <main style={{ minWidth: 0, padding: '20px 24px 48px' }}>
+        <div style={{ maxWidth: 860, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div
             style={{
               display: 'flex',
               alignItems: 'baseline',
               justifyContent: 'space-between',
-              padding: '0 8px',
             }}
           >
-            <span
+            <h2
               style={{
-                fontSize: 12,
+                margin: 0,
+                fontFamily: "'Space Grotesk', sans-serif",
                 fontWeight: 600,
-                letterSpacing: '0.04em',
-                textTransform: 'uppercase',
-                color: 'var(--muted)',
+                fontSize: 16,
               }}
             >
-              Vault
-            </span>
-            <span
-              style={{
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: 12,
-                color: 'var(--muted)',
-              }}
-            >
-              {notes}
-            </span>
+              Actividad
+            </h2>
           </div>
 
-          {slug && <VaultTree slug={slug} />}
-
-          {hasTopics && (
-            <div style={{ padding: '0 8px' }}>
-              <Link
-                to={`/g/${slug}/topics`}
-                style={{
-                  fontSize: 12,
-                  color: 'var(--muted)',
-                  textDecoration: 'none',
-                  borderBottom: '1px solid transparent',
-                }}
-              >
-                Temas →
-              </Link>
-            </div>
-          )}
-
-          <div style={{ marginTop: 'auto' }}>
-            <SyncBlock />
-          </div>
-        </aside>
-
-        {/* Main: activity */}
-        <main style={{ flex: '999 1 560px', minWidth: 0, padding: '20px 24px 48px' }}>
-          <div style={{ maxWidth: 860, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                justifyContent: 'space-between',
-              }}
-            >
-              <h2
-                style={{
-                  margin: 0,
-                  fontFamily: "'Space Grotesk', sans-serif",
-                  fontWeight: 600,
-                  fontSize: 16,
-                }}
-              >
-                Actividad
-              </h2>
-            </div>
-
-            {/* PARCHE-012/014 — aviso de secretos (encima del banner de conflictos) */}
-            {/* D.1 — título "N notas · M hallazgos": open.count son notas distintas
+          {/* PARCHE-012/014 — aviso de secretos (encima del banner de conflictos) */}
+          {/* D.1 — título "N notas · M hallazgos": open.count son notas distintas
                 (COUNT DISTINCT path), open.total son hallazgos (filas); con la
                 agrupación por nota del lado cliente los dos números cuadran. */}
-            {secrets && secrets.open.count > 0 && (
+          {/* Ancla de "Seguridad" en la barra lateral: caja real (display:contents no
+              recibe scroll) de alto 0; el margen negativo compensa el gap. */}
+          <div id="seguridad" style={{ height: 0, marginBottom: -12, scrollMarginTop: 64 }} />
+          {secrets && secrets.open.count > 0 && (
+            <SecretsBanner
+              title={`${secrets.open.count} nota${secrets.open.count > 1 ? 's' : ''} · ${secrets.open.total} hallazgo${secrets.open.total > 1 ? 's' : ''}`}
+              items={secrets.open.items}
+              hasMore={secrets.open.hasMore}
+              total={secrets.open.total}
+              slug={slug ?? ''}
+              ariaLabel="Notas con posibles secretos"
+              showAck={false}
+              runningNotes={runningDismissNotes}
+              onDismissFinding={(id, kind, path) =>
+                openDismissDialog({ type: 'finding', id, kind, path })
+              }
+              onDismissNote={(path, ids) => openDismissDialog({ type: 'note', path, ids })}
+            />
+          )}
+          {secrets && secrets.pendingRotation.count > 0 && (
+            <>
+              {bulkAckMessage && (
+                <span style={{ fontSize: 12, color: 'var(--warn)' }}>{bulkAckMessage}</span>
+              )}
               <SecretsBanner
-                title={`${secrets.open.count} nota${secrets.open.count > 1 ? 's' : ''} · ${secrets.open.total} hallazgo${secrets.open.total > 1 ? 's' : ''}`}
-                items={secrets.open.items}
-                hasMore={secrets.open.hasMore}
-                total={secrets.open.total}
+                title="Pendiente rotar credencial"
+                items={secrets.pendingRotation.items}
+                hasMore={secrets.pendingRotation.hasMore}
+                total={secrets.pendingRotation.total}
                 slug={slug ?? ''}
-                ariaLabel="Notas con posibles secretos"
-                showAck={false}
-                runningNotes={runningDismissNotes}
+                ariaLabel="Notas pendientes de rotar credencial"
+                showAck={true}
+                runningNotes={new Set([...runningDismissNotes, ...runningAckNotes])}
+                onAck={handleAckSecret}
+                onAckNote={(path, ids) => void handleAckNote(path, ids)}
                 onDismissFinding={(id, kind, path) =>
                   openDismissDialog({ type: 'finding', id, kind, path })
                 }
                 onDismissNote={(path, ids) => openDismissDialog({ type: 'note', path, ids })}
               />
-            )}
-            {secrets && secrets.pendingRotation.count > 0 && (
-              <>
-                {bulkAckMessage && (
-                  <span style={{ fontSize: 12, color: 'var(--warn-text)' }}>{bulkAckMessage}</span>
-                )}
-                <SecretsBanner
-                  title="Pendiente rotar credencial"
-                  items={secrets.pendingRotation.items}
-                  hasMore={secrets.pendingRotation.hasMore}
-                  total={secrets.pendingRotation.total}
-                  slug={slug ?? ''}
-                  ariaLabel="Notas pendientes de rotar credencial"
-                  showAck={true}
-                  runningNotes={new Set([...runningDismissNotes, ...runningAckNotes])}
-                  onAck={handleAckSecret}
-                  onAckNote={(path, ids) => void handleAckNote(path, ids)}
-                  onDismissFinding={(id, kind, path) =>
-                    openDismissDialog({ type: 'finding', id, kind, path })
-                  }
-                  onDismissNote={(path, ids) => openDismissDialog({ type: 'note', path, ids })}
-                />
-              </>
-            )}
+            </>
+          )}
 
-            {/* PARCHE-014 (D.4) — sección plegable "Ignorados (N)" con Deshacer. */}
-            {secrets && secrets.dismissed.count > 0 && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  padding: '12px 16px',
-                  border: '1px solid var(--border)',
-                  borderRadius: 6,
-                }}
-              >
-                <details>
-                  <summary style={{ fontSize: 14, cursor: 'pointer', fontWeight: 600 }}>
-                    Ignorados ({secrets.dismissed.count})
-                  </summary>
-                  <ul
-                    aria-label="Hallazgos ignorados"
-                    style={{
-                      margin: '8px 0 0',
-                      padding: 0,
-                      listStyle: 'none',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                    }}
-                  >
-                    {secrets.dismissed.items.map((item) => (
-                      <li
-                        key={item.dismissalId}
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          fontSize: 13,
-                        }}
-                      >
-                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          <span>
-                            {item.kind} · {DISMISS_REASON_LABELS[item.reason]}
-                            {item.note ? ` — "${item.note}"` : ''}
-                          </span>
-                          <span style={{ color: 'var(--muted)', fontSize: 12 }}>
-                            {item.by}
-                            {item.byFormerMember ? ' · ex-miembro' : ''} ·{' '}
-                            <span title={item.at}>{timeAgo(item.at)}</span> ·{' '}
-                            {item.paths.join(', ')}
-                            {item.morePaths > 0 ? ` y ${item.morePaths} más` : ''}
-                          </span>
+          {/* PARCHE-014 (D.4) — sección plegable "Ignorados (N)" con Deshacer. */}
+          {secrets && secrets.dismissed.count > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '12px 16px',
+                border: '1px solid var(--border)',
+                borderRadius: 6,
+              }}
+            >
+              <details>
+                <summary style={{ fontSize: 14, cursor: 'pointer', fontWeight: 600 }}>
+                  Ignorados ({secrets.dismissed.count})
+                </summary>
+                <ul
+                  aria-label="Hallazgos ignorados"
+                  style={{
+                    margin: '8px 0 0',
+                    padding: 0,
+                    listStyle: 'none',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  {secrets.dismissed.items.map((item) => (
+                    <li
+                      key={item.dismissalId}
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        fontSize: 13,
+                      }}
+                    >
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <span>
+                          {item.kind} · {DISMISS_REASON_LABELS[item.reason]}
+                          {item.note ? ` — "${item.note}"` : ''}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleRevoke(item.dismissalId)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            height: 28,
-                            padding: '0 10px',
-                            borderRadius: 5,
-                            border: '1px solid var(--border)',
-                            background: 'transparent',
-                            color: 'var(--text)',
-                            fontSize: 12,
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Deshacer
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  {secrets.dismissed.hasMore && (
-                    <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
-                      y {Math.max(secrets.dismissed.total - secrets.dismissed.items.length, 0)} más…
-                    </span>
-                  )}
-                </details>
-              </div>
-            )}
-
-            {/* Conflict banner */}
-            {conflicts > 0 && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '12px 16px',
-                  border: '1px solid oklch(0.83 0.11 88 / 0.45)',
-                  borderRadius: 6,
-                  background: 'oklch(0.83 0.11 88 / 0.06)',
-                }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                  <span style={{ fontSize: 14 }}>
-                    <strong style={{ fontWeight: 600, color: 'var(--warn-text)' }}>
-                      {conflicts} conflicto{conflicts > 1 ? 's' : ''}
-                    </strong>{' '}
-                    en el vault
-                  </span>
-                  <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                    Dos versiones del mismo archivo guardadas. Resuélvelos desde tu editor.
-                  </span>
-                  {/* Multiple conflicts: inline list linking each to its view */}
-                  {conflicts > 1 && conflictRows.length > 1 && (
-                    <details style={{ marginTop: 4 }}>
-                      <summary
+                        <span style={{ color: 'var(--fg-muted)', fontSize: 12 }}>
+                          {item.by}
+                          {item.byFormerMember ? ' · ex-miembro' : ''} ·{' '}
+                          <span title={item.at}>{timeAgo(item.at)}</span> · {item.paths.join(', ')}
+                          {item.morePaths > 0 ? ` y ${item.morePaths} más` : ''}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRevoke(item.dismissalId)}
                         style={{
-                          fontSize: 13,
-                          color: 'var(--warn-text)',
-                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          height: 28,
+                          padding: '0 10px',
+                          borderRadius: 5,
+                          border: '1px solid var(--border)',
+                          background: 'transparent',
+                          color: 'var(--fg)',
+                          fontSize: 12,
                           fontWeight: 600,
+                          cursor: 'pointer',
                         }}
                       >
-                        Ver todos ({conflictRows.length})
-                      </summary>
-                      <ul
-                        style={{
-                          margin: '6px 0 0',
-                          paddingLeft: 16,
-                          listStyle: 'disc',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 4,
-                        }}
-                      >
-                        {conflictRows.map((c) => (
-                          <li key={c.copyPath} style={{ fontSize: 13 }}>
-                            <Link
-                              to={`/g/${slug}/c/${encodeURIComponent(c.copyPath)}`}
-                              style={{ color: 'var(--warn-text)', textDecoration: 'underline' }}
-                            >
-                              {c.copyPath}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </div>
-                {/* Single conflict: direct link to its view */}
-                {singleConflictLink && (
-                  <Link
-                    to={singleConflictLink}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      height: 32,
-                      padding: '0 12px',
-                      borderRadius: 5,
-                      border: '1px solid oklch(0.83 0.11 88 / 0.6)',
-                      color: 'var(--warn-text)',
-                      fontSize: 13,
-                      fontWeight: 600,
-                      textDecoration: 'none',
-                    }}
-                  >
-                    Ver
-                  </Link>
+                        Deshacer
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {secrets.dismissed.hasMore && (
+                  <span style={{ fontSize: 12, color: 'var(--fg-muted)', marginTop: 6 }}>
+                    y {Math.max(secrets.dismissed.total - secrets.dismissed.items.length, 0)} más…
+                  </span>
+                )}
+              </details>
+            </div>
+          )}
+
+          {/* Conflict banner */}
+          {conflicts > 0 && (
+            <div
+              id="conflictos"
+              style={{
+                scrollMarginTop: 64,
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 16px',
+                border: '1px solid color-mix(in srgb, var(--warn) 45%, transparent)',
+                borderRadius: 6,
+                background: 'color-mix(in srgb, var(--warn) 6%, transparent)',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                <span style={{ fontSize: 14 }}>
+                  <strong style={{ fontWeight: 600, color: 'var(--warn)' }}>
+                    {conflicts} conflicto{conflicts > 1 ? 's' : ''}
+                  </strong>{' '}
+                  en el vault
+                </span>
+                <span style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
+                  Dos versiones del mismo archivo guardadas. Resuélvelos desde tu editor.
+                </span>
+                {/* Multiple conflicts: inline list linking each to its view */}
+                {conflicts > 1 && conflictRows.length > 1 && (
+                  <details style={{ marginTop: 4 }}>
+                    <summary
+                      style={{
+                        fontSize: 13,
+                        color: 'var(--warn)',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Ver todos ({conflictRows.length})
+                    </summary>
+                    <ul
+                      style={{
+                        margin: '6px 0 0',
+                        paddingLeft: 16,
+                        listStyle: 'disc',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                      }}
+                    >
+                      {conflictRows.map((c) => (
+                        <li key={c.copyPath} style={{ fontSize: 13 }}>
+                          <Link
+                            to={`/g/${slug}/c/${encodeURIComponent(c.copyPath)}`}
+                            style={{ color: 'var(--warn)', textDecoration: 'underline' }}
+                          >
+                            {c.copyPath}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 )}
               </div>
-            )}
+              {/* Single conflict: direct link to its view */}
+              {singleConflictLink && (
+                <Link
+                  to={singleConflictLink}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    height: 32,
+                    padding: '0 12px',
+                    borderRadius: 5,
+                    border: '1px solid color-mix(in srgb, var(--warn) 60%, transparent)',
+                    color: 'var(--warn)',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                  }}
+                >
+                  Ver
+                </Link>
+              )}
+            </div>
+          )}
 
-            {slug && (
-              <ActivityFeed
-                slug={slug}
-                events={events}
-                hasMore={hasMore}
-                loadingMore={loadingMore}
-                onLoadMore={() => void handleLoadMore()}
-              />
-            )}
-          </div>
-        </main>
-      </div>
-
-      {/* Responsive styles: hide vault-mobile on wide, hide vault-desktop on narrow */}
-      <style>{`
-        @media (min-width: 640px) {
-          .vault-mobile { display: none !important; }
-        }
-        @media (max-width: 639px) {
-          .vault-desktop { display: none !important; }
-        }
-      `}</style>
+          {slug && (
+            <ActivityFeed
+              slug={slug}
+              events={events}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={() => void handleLoadMore()}
+            />
+          )}
+        </div>
+      </main>
 
       {/* PARCHE-014 — diálogo de "No es un secreto" */}
       {dismissTarget && (
@@ -950,6 +805,6 @@ export function DashboardPage() {
           onCancel={closeDismissDialog}
         />
       )}
-    </div>
+    </AppShell>
   );
 }

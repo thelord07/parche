@@ -93,20 +93,20 @@ export function SecretsBanner({
         flexDirection: 'column',
         gap: 8,
         padding: '12px 16px',
-        border: '1px solid oklch(0.83 0.11 88 / 0.45)',
+        border: '1px solid color-mix(in srgb, var(--warn) 45%, transparent)',
         borderRadius: 6,
-        background: 'oklch(0.83 0.11 88 / 0.06)',
+        background: 'color-mix(in srgb, var(--warn) 6%, transparent)',
       }}
     >
       <span style={{ fontSize: 14 }}>
-        <strong style={{ fontWeight: 600, color: 'var(--warn-text)' }}>{title}</strong>
+        <strong style={{ fontWeight: 600, color: 'var(--warn)' }}>{title}</strong>
       </span>
-      <span style={{ fontSize: 13, color: 'var(--muted)' }}>
+      <span style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
         Quitar el valor de la nota no lo borra del historial:{' '}
-        <strong style={{ color: 'var(--warn-text)' }}>rota la credencial</strong>.
+        <strong style={{ color: 'var(--warn)' }}>rota la credencial</strong>.
       </span>
       {hasMore && (
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+        <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
           Hay más hallazgos de los que se muestran; descártalos uno por uno.
         </span>
       )}
@@ -132,7 +132,7 @@ export function SecretsBanner({
           return (
             <li key={group.path} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <details>
-                <summary style={{ fontSize: 13, cursor: 'pointer', color: 'var(--text)' }}>
+                <summary style={{ fontSize: 13, cursor: 'pointer', color: 'var(--fg)' }}>
                   {summaryText}
                 </summary>
                 <ul
@@ -212,7 +212,7 @@ export function SecretsBanner({
                 )}
                 <Link
                   to={`/g/${slug}/n/${group.path}`}
-                  style={{ fontSize: 12, color: 'var(--warn-text)', textDecoration: 'underline' }}
+                  style={{ fontSize: 12, color: 'var(--warn)', textDecoration: 'underline' }}
                 >
                   Abrir la nota
                 </Link>
@@ -222,7 +222,7 @@ export function SecretsBanner({
         })}
       </ul>
       {hasMore && (
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+        <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
           y {Math.max(total - items.length, 0)} más…
         </span>
       )}
@@ -236,9 +236,9 @@ const secondaryBtnStyle: React.CSSProperties = {
   height: 26,
   padding: '0 8px',
   borderRadius: 5,
-  border: '1px solid oklch(0.83 0.11 88 / 0.6)',
+  border: '1px solid color-mix(in srgb, var(--warn) 60%, transparent)',
   background: 'transparent',
-  color: 'var(--warn-text)',
+  color: 'var(--warn)',
   fontSize: 12,
   fontWeight: 600,
   cursor: 'pointer',

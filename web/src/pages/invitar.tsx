@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, type InviteRow } from '../api.ts';
+import { AppShell } from '../components/app-shell.tsx';
 import { CodeBlock } from '../components/code-block.tsx';
 import { CopyButton, useCopy } from '../components/copyable.tsx';
-import { Header } from '../components/header.tsx';
+import { ErrorState, NoAccess } from '../components/states.tsx';
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Admin',
@@ -115,18 +116,32 @@ export function InvitarPage() {
 
   if (loadError) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        <Header breadcrumb={[{ label: slug ?? '' }, { label: 'invitar' }]} />
+      <AppShell
+        slug={slug ?? ''}
+        groupName={slug ?? ''}
+        current="invitar"
+        crumbs={[{ label: 'Invitar' }]}
+        showVault={false}
+      >
         <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <p style={{ color: 'var(--muted)' }}>{loadError}</p>
+          {loadError.startsWith('No tienes') ? (
+            <NoAccess>{loadError}</NoAccess>
+          ) : (
+            <ErrorState>{loadError}</ErrorState>
+          )}
         </main>
-      </div>
+      </AppShell>
     );
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Header breadcrumb={[{ label: slug ?? '', href: '/' }, { label: 'invitar' }]} />
+    <AppShell
+      slug={slug ?? ''}
+      groupName={slug ?? ''}
+      current="invitar"
+      crumbs={[{ label: 'Invitar' }]}
+      showVault={false}
+    >
       <main style={{ flex: 1, padding: '48px 24px 64px' }}>
         <div
           style={{
@@ -150,7 +165,7 @@ export function InvitarPage() {
             >
               Invita al parche
             </h1>
-            <p style={{ margin: 0, fontSize: 15, color: 'var(--muted)' }}>
+            <p style={{ margin: 0, fontSize: 15, color: 'var(--fg-muted)' }}>
               Pásale el comando a tu equipo. Lo corren desde el editor y quedan dentro.
             </p>
           </div>
@@ -170,7 +185,7 @@ export function InvitarPage() {
               {newInvite ? (
                 <>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)' }}>
+                    <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--fg-muted)' }}>
                       Código
                     </span>
                     <div
@@ -183,7 +198,7 @@ export function InvitarPage() {
                         padding: '20px 24px',
                         border: '1px solid var(--border)',
                         borderRadius: 6,
-                        background: 'var(--bg2)',
+                        background: 'var(--surface)',
                       }}
                     >
                       <span
@@ -202,7 +217,7 @@ export function InvitarPage() {
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)' }}>
+                    <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--fg-muted)' }}>
                       Comando
                     </span>
                     <CodeBlock
@@ -216,7 +231,7 @@ export function InvitarPage() {
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)' }}>
+                    <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--fg-muted)' }}>
                       Link
                     </span>
                     {/* Same responsive shell as CodeBlock (.code-block): one row on desktop,
@@ -231,8 +246,8 @@ export function InvitarPage() {
                           alignItems: 'center',
                           gap: 8,
                           padding: '0 14px',
-                          background: 'var(--bg2)',
-                          color: 'var(--text)',
+                          background: 'var(--surface)',
+                          color: 'var(--fg)',
                           fontSize: 13,
                           fontWeight: 500,
                           cursor: 'pointer',
@@ -255,7 +270,7 @@ export function InvitarPage() {
                     borderRadius: 6,
                   }}
                 >
-                  <p style={{ color: 'var(--muted)', fontSize: 14 }}>
+                  <p style={{ color: 'var(--fg-muted)', fontSize: 14 }}>
                     Genera una invitación con el formulario →
                   </p>
                 </div>
@@ -326,15 +341,15 @@ export function InvitarPage() {
                           fontWeight: 500,
                           cursor: 'pointer',
                           border: role === r ? '1px solid var(--border)' : '1px solid transparent',
-                          background: role === r ? 'var(--card)' : 'transparent',
-                          color: role === r ? 'var(--text)' : 'var(--muted)',
+                          background: role === r ? 'var(--surface)' : 'transparent',
+                          color: role === r ? 'var(--fg)' : 'var(--fg-muted)',
                         }}
                       >
                         {ROLE_LABELS[r]}
                       </button>
                     ))}
                   </div>
-                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>{ROLE_HINTS[role]}</span>
+                  <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>{ROLE_HINTS[role]}</span>
                 </fieldset>
 
                 <fieldset
@@ -390,8 +405,8 @@ export function InvitarPage() {
                           cursor: 'pointer',
                           border:
                             expires === val ? '1px solid var(--border)' : '1px solid transparent',
-                          background: expires === val ? 'var(--card)' : 'transparent',
-                          color: expires === val ? 'var(--text)' : 'var(--muted)',
+                          background: expires === val ? 'var(--surface)' : 'transparent',
+                          color: expires === val ? 'var(--fg)' : 'var(--fg-muted)',
                         }}
                       >
                         {label}
@@ -419,14 +434,16 @@ export function InvitarPage() {
                         padding: '0 10px',
                         border: '1px solid var(--border)',
                         borderRadius: 5,
-                        background: 'var(--bg2)',
-                        color: 'var(--text)',
+                        background: 'var(--surface)',
+                        color: 'var(--fg)',
                         fontFamily: "'JetBrains Mono', monospace",
                         fontSize: 13,
                         outline: 'none',
                       }}
                     />
-                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>Vacío = sin límite</span>
+                    <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                      Vacío = sin límite
+                    </span>
                   </div>
                 </div>
 
@@ -444,7 +461,7 @@ export function InvitarPage() {
                     borderRadius: 5,
                     border: '1px solid var(--border)',
                     background: 'transparent',
-                    color: 'var(--text)',
+                    color: 'var(--fg)',
                     fontSize: 13,
                     fontWeight: 500,
                     cursor: 'pointer',
@@ -484,7 +501,7 @@ export function InvitarPage() {
                     fontFamily: "'JetBrains Mono', monospace",
                     fontSize: 13,
                     fontWeight: 400,
-                    color: 'var(--muted)',
+                    color: 'var(--fg-muted)',
                   }}
                 >
                   {invites.length}
@@ -512,7 +529,7 @@ export function InvitarPage() {
                     padding: '0 16px',
                     borderBottom: '1px solid var(--border)',
                     fontSize: 12,
-                    color: 'var(--muted)',
+                    color: 'var(--fg-muted)',
                   }}
                 >
                   <span>Código</span>
@@ -523,7 +540,7 @@ export function InvitarPage() {
                   <span />
                 </div>
                 {invites.length === 0 ? (
-                  <div style={{ padding: '20px 16px', fontSize: 14, color: 'var(--muted)' }}>
+                  <div style={{ padding: '20px 16px', fontSize: 14, color: 'var(--fg-muted)' }}>
                     No hay invitaciones activas.
                   </div>
                 ) : (
@@ -549,7 +566,7 @@ export function InvitarPage() {
                         style={{
                           fontFamily: "'JetBrains Mono', monospace",
                           fontSize: 12,
-                          color: 'var(--muted)',
+                          color: 'var(--fg-muted)',
                         }}
                       >
                         {inv.expiresAt ? new Date(inv.expiresAt).toLocaleDateString('es') : 'nunca'}
@@ -557,7 +574,7 @@ export function InvitarPage() {
                       <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
                         {inv.uses}/{inv.maxUses ?? '∞'}
                       </span>
-                      <span style={{ color: 'var(--muted)' }}>{inv.createdBy}</span>
+                      <span style={{ color: 'var(--fg-muted)' }}>{inv.createdBy}</span>
                       <button
                         type="button"
                         onClick={() => handleRevoke(inv.id)}
@@ -570,7 +587,7 @@ export function InvitarPage() {
                           borderRadius: 5,
                           border: '1px solid var(--border)',
                           background: 'transparent',
-                          color: 'var(--text)',
+                          color: 'var(--fg)',
                           fontSize: 13,
                           cursor: 'pointer',
                         }}
@@ -589,7 +606,7 @@ export function InvitarPage() {
               style={{ border: '1px solid var(--border)', borderRadius: 6 }}
             >
               {invites.length === 0 ? (
-                <div style={{ padding: '20px 14px', fontSize: 14, color: 'var(--muted)' }}>
+                <div style={{ padding: '20px 14px', fontSize: 14, color: 'var(--fg-muted)' }}>
                   No hay invitaciones activas.
                 </div>
               ) : (
@@ -603,7 +620,7 @@ export function InvitarPage() {
                         style={{
                           fontFamily: "'JetBrains Mono', monospace",
                           fontSize: 12,
-                          color: 'var(--muted)',
+                          color: 'var(--fg-muted)',
                         }}
                       >
                         {ROLE_LABELS[inv.role] ?? inv.role} · {inv.uses}/{inv.maxUses ?? '∞'} ·{' '}
@@ -624,7 +641,7 @@ export function InvitarPage() {
                         borderRadius: 5,
                         border: '1px solid var(--border)',
                         background: 'transparent',
-                        color: 'var(--text)',
+                        color: 'var(--fg)',
                         fontSize: 14,
                         cursor: 'pointer',
                       }}
@@ -638,6 +655,6 @@ export function InvitarPage() {
           </section>
         </div>
       </main>
-    </div>
+    </AppShell>
   );
 }

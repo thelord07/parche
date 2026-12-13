@@ -26,7 +26,7 @@ export function CodeBlock({
           gap: 8,
           padding: '0 16px',
           background: 'var(--accent)',
-          color: 'var(--bg)',
+          color: 'var(--on-accent)',
           fontSize: 14,
           fontWeight: 600,
           cursor: 'pointer',
@@ -38,7 +38,7 @@ export function CodeBlock({
           gap: 8,
           padding: '0 12px',
           background: 'transparent',
-          color: 'var(--text)',
+          color: 'var(--fg)',
           fontSize: 13,
           fontWeight: 500,
           cursor: 'pointer',
@@ -48,7 +48,7 @@ export function CodeBlock({
   return (
     <div className="code-block">
       <code>
-        <span aria-hidden="true" style={{ color: 'var(--muted)' }}>
+        <span aria-hidden="true" style={{ color: 'var(--fg-muted)' }}>
           $
         </span>
         {command}

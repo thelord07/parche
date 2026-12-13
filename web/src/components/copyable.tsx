@@ -43,7 +43,7 @@ export function CopyButton({
         borderRadius: 5,
         border: '1px solid var(--border)',
         background: 'transparent',
-        color: 'var(--text)',
+        color: 'var(--fg)',
         fontSize: 13,
         fontWeight: 500,
         cursor: 'pointer',

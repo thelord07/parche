@@ -6,49 +6,24 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
 }
 
+/** Botón del sistema (PARCHE-015): clases `.btn` de theme.css. */
 export function Button({
   variant = 'primary',
   size = 'default',
-  style,
+  className,
   children,
   ...rest
 }: ButtonProps) {
-  const height = size === 'compact' ? 30 : 40;
-  const padding = size === 'compact' ? '0 12px' : '0 16px';
-  const fontSize = size === 'compact' ? 13 : 14;
-
-  const base: React.CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height,
-    padding,
-    borderRadius: 5,
-    fontSize,
-    fontWeight: 600,
-    border: 0,
-    cursor: 'pointer',
-    textDecoration: 'none',
-    transition: 'background 0.1s',
-    whiteSpace: 'nowrap',
-  };
-
-  if (variant === 'primary') {
-    Object.assign(base, {
-      background: 'var(--accent)',
-      color: 'var(--bg)',
-    });
-  } else {
-    Object.assign(base, {
-      background: 'transparent',
-      border: '1px solid var(--border)',
-      color: 'var(--text)',
-    });
-  }
-
+  const classes = [
+    'btn',
+    variant === 'primary' ? 'btn-primary' : 'btn-secondary',
+    size === 'compact' ? 'btn-sm' : '',
+    className ?? '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <button type="button" style={{ ...base, ...style }} {...rest}>
+    <button type="button" className={classes} {...rest}>
       {children}
     </button>
   );

@@ -64,9 +64,9 @@ function DiffPanel({ lines }: PanelProps) {
                 display: 'flex',
                 padding: '0 16px',
                 background: isWarn
-                  ? 'oklch(0.83 0.11 88 / 0.1)'
+                  ? 'color-mix(in srgb, var(--warn) 10%, transparent)'
                   : isOk
-                    ? 'oklch(0.77 0.11 165 / 0.1)'
+                    ? 'color-mix(in srgb, var(--ok) 10%, transparent)'
                     : undefined,
               }}
             >
@@ -74,7 +74,7 @@ function DiffPanel({ lines }: PanelProps) {
                 style={{
                   width: 32,
                   flexShrink: 0,
-                  color: 'var(--muted)',
+                  color: 'var(--fg-muted)',
                   userSelect: 'none',
                 }}
               >
@@ -84,7 +84,7 @@ function DiffPanel({ lines }: PanelProps) {
                 style={{
                   width: 16,
                   flexShrink: 0,
-                  color: isWarn ? 'var(--warn-text)' : isOk ? 'var(--ok-text)' : 'transparent',
+                  color: isWarn ? 'var(--warn)' : isOk ? 'var(--ok)' : 'transparent',
                   userSelect: 'none',
                 }}
               >
@@ -123,10 +123,10 @@ export function DiffView({ diff }: DiffViewProps) {
           style={{
             padding: '8px 16px',
             borderBottom: '1px solid var(--border)',
-            background: 'var(--bg2)',
+            background: 'var(--surface)',
             fontFamily: "'JetBrains Mono', monospace",
             fontSize: 12,
-            color: 'var(--muted)',
+            color: 'var(--fg-muted)',
           }}
         >
           Original
@@ -149,10 +149,10 @@ export function DiffView({ diff }: DiffViewProps) {
           style={{
             padding: '8px 16px',
             borderBottom: '1px solid var(--border)',
-            background: 'var(--bg2)',
+            background: 'var(--surface)',
             fontFamily: "'JetBrains Mono', monospace",
             fontSize: 12,
-            color: 'var(--muted)',
+            color: 'var(--fg-muted)',
           }}
         >
           Copia

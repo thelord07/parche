@@ -24,7 +24,7 @@ export function MetadataList({ items }: MetadataListProps) {
     >
       {items.map((item) => (
         <span key={item.label} style={{ display: 'contents' }}>
-          <dt style={{ color: 'var(--muted)' }}>{item.label}</dt>
+          <dt style={{ color: 'var(--fg-muted)' }}>{item.label}</dt>
           <dd
             style={{
               margin: 0,

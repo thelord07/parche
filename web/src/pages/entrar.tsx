@@ -37,9 +37,12 @@ export function EntrarPage() {
           }}
         >
           <div
+            className="card"
             style={{
               width: '100%',
-              maxWidth: 360,
+              maxWidth: 424,
+              padding: 32,
+              boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'column',
               gap: 24,
@@ -58,13 +61,13 @@ export function EntrarPage() {
               >
                 Revisa tu correo
               </h1>
-              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' }}>
+              <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--fg-muted)' }}>
                 Si ese correo tiene acceso, mandamos un link.{' '}
                 <span
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
                     fontSize: 14,
-                    color: 'var(--text)',
+                    color: 'var(--fg)',
                   }}
                 >
                   {email}
@@ -82,7 +85,7 @@ export function EntrarPage() {
                 alignSelf: 'flex-start',
                 background: 'none',
                 border: 'none',
-                color: 'var(--muted)',
+                color: 'var(--fg-muted)',
                 fontSize: 14,
                 cursor: 'pointer',
                 textDecoration: 'underline',
@@ -111,9 +114,12 @@ export function EntrarPage() {
         }}
       >
         <div
+          className="card"
           style={{
             width: '100%',
-            maxWidth: 360,
+            maxWidth: 424,
+            padding: 32,
+            boxSizing: 'border-box',
             display: 'flex',
             flexDirection: 'column',
             gap: 24,
@@ -132,7 +138,7 @@ export function EntrarPage() {
             >
               Entra a parche
             </h1>
-            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' }}>
+            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--fg-muted)' }}>
               Te mandamos un link al correo. Sin contraseñas.
             </p>
           </div>

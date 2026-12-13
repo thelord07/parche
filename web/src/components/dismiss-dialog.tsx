@@ -124,21 +124,21 @@ export function DismissDialog({
           maxWidth: 440,
           borderRadius: 8,
           border: '1px solid var(--border)',
-          background: 'var(--card)',
+          background: 'var(--surface)',
           padding: 24,
           display: 'flex',
           flexDirection: 'column',
           gap: 16,
-          boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
+          boxShadow: 'var(--sh-2)',
         }}
       >
         <h2
           id="dismiss-dialog-title"
-          style={{ margin: 0, fontSize: 16, fontWeight: 600, color: 'var(--text)' }}
+          style={{ margin: 0, fontSize: 16, fontWeight: 600, color: 'var(--fg)' }}
         >
           No es un secreto
         </h2>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>{heading}</p>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--fg-muted)' }}>{heading}</p>
 
         {!done && (
           <>
@@ -150,7 +150,7 @@ export function DismissDialog({
               >
                 <span
                   id="dismiss-reason-label"
-                  style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)' }}
+                  style={{ fontSize: 13, fontWeight: 500, color: 'var(--fg)' }}
                 >
                   Motivo
                 </span>
@@ -162,7 +162,7 @@ export function DismissDialog({
                       alignItems: 'center',
                       gap: 8,
                       fontSize: 14,
-                      color: 'var(--text)',
+                      color: 'var(--fg)',
                       cursor: submitting ? 'default' : 'pointer',
                     }}
                   >
@@ -184,7 +184,7 @@ export function DismissDialog({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <label
                 htmlFor="dismiss-note"
-                style={{ fontSize: 13, fontWeight: 500, color: 'var(--text)' }}
+                style={{ fontSize: 13, fontWeight: 500, color: 'var(--fg)' }}
               >
                 Nota (opcional)
               </label>
@@ -201,15 +201,15 @@ export function DismissDialog({
                   padding: 8,
                   borderRadius: 5,
                   border: '1px solid var(--border)',
-                  background: 'var(--bg2)',
-                  color: 'var(--text)',
+                  background: 'var(--surface)',
+                  color: 'var(--fg)',
                   fontSize: 13,
                   fontFamily: "'Instrument Sans', sans-serif",
                 }}
               />
               <span
                 id="dismiss-note-count"
-                style={{ fontSize: 12, color: 'var(--muted)', alignSelf: 'flex-end' }}
+                style={{ fontSize: 12, color: 'var(--fg-muted)', alignSelf: 'flex-end' }}
               >
                 {note.length}/{NOTE_MAX}
               </span>
@@ -218,7 +218,7 @@ export function DismissDialog({
         )}
 
         {resultMessage && (
-          <p role="status" style={{ margin: 0, fontSize: 13, color: 'var(--warn-text)' }}>
+          <p role="status" style={{ margin: 0, fontSize: 13, color: 'var(--warn)' }}>
             {resultMessage}
           </p>
         )}
@@ -235,7 +235,7 @@ export function DismissDialog({
                 borderRadius: 5,
                 border: '1px solid var(--border)',
                 background: 'transparent',
-                color: 'var(--text)',
+                color: 'var(--fg)',
                 fontSize: 13,
                 fontWeight: 500,
                 cursor: submitting ? 'not-allowed' : 'pointer',
@@ -255,7 +255,7 @@ export function DismissDialog({
               borderRadius: 5,
               border: '1px solid transparent',
               background: 'var(--accent)',
-              color: 'var(--bg)',
+              color: 'var(--on-accent)',
               fontSize: 13,
               fontWeight: 600,
               cursor: submitting ? 'not-allowed' : 'pointer',

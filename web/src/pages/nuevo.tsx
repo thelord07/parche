@@ -99,7 +99,7 @@ export function NuevoPage() {
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
                 fontSize: 12,
-                color: 'var(--muted)',
+                color: 'var(--fg-muted)',
               }}
             >
               1/2
@@ -131,7 +131,7 @@ export function NuevoPage() {
                   height: 40,
                   border: '1px solid var(--border)',
                   borderRadius: 5,
-                  background: 'var(--bg2)',
+                  background: 'var(--surface)',
                 }}
               >
                 <input
@@ -146,7 +146,7 @@ export function NuevoPage() {
                     padding: '0 12px',
                     border: 0,
                     background: 'transparent',
-                    color: 'var(--text)',
+                    color: 'var(--fg)',
                     fontFamily: "'Instrument Sans', sans-serif",
                     fontSize: 15,
                     outline: 'none',
@@ -165,14 +165,14 @@ export function NuevoPage() {
                   height: 40,
                   border: `1px solid ${errorMsg || slugError ? 'var(--warn)' : 'var(--border)'}`,
                   borderRadius: 5,
-                  background: 'var(--bg2)',
+                  background: 'var(--surface)',
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 13,
                   overflow: 'hidden',
                 }}
               >
                 <span
-                  style={{ padding: '0 0 0 12px', color: 'var(--muted)', whiteSpace: 'nowrap' }}
+                  style={{ padding: '0 0 0 12px', color: 'var(--fg-muted)', whiteSpace: 'nowrap' }}
                 >
                   parche.chamba.tools/
                 </span>
@@ -188,7 +188,7 @@ export function NuevoPage() {
                     padding: '0 12px 0 0',
                     border: 0,
                     background: 'transparent',
-                    color: 'var(--text)',
+                    color: 'var(--fg)',
                     fontFamily: "'JetBrains Mono', monospace",
                     fontSize: 13,
                     outline: 'none',
@@ -198,7 +198,7 @@ export function NuevoPage() {
               <span
                 style={{
                   fontSize: 13,
-                  color: errorMsg || slugError ? 'var(--warn)' : 'var(--muted)',
+                  color: errorMsg || slugError ? 'var(--warn)' : 'var(--fg-muted)',
                 }}
                 role={errorMsg || slugError ? 'alert' : undefined}
               >
@@ -216,7 +216,7 @@ export function NuevoPage() {
                   padding: '0 16px',
                   borderRadius: 5,
                   background: 'var(--accent)',
-                  color: 'var(--bg)',
+                  color: 'var(--on-accent)',
                   fontSize: 14,
                   fontWeight: 600,
                   border: 0,
@@ -236,7 +236,7 @@ export function NuevoPage() {
                   borderRadius: 5,
                   border: '1px solid var(--border)',
                   background: 'transparent',
-                  color: 'var(--text)',
+                  color: 'var(--fg)',
                   fontSize: 14,
                   fontWeight: 500,
                   cursor: 'pointer',
