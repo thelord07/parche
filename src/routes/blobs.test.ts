@@ -4,19 +4,23 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import * as net from 'node:net';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createGroup, createInvite, revokeDevice } from '../admin/commands.js';
-import { blobRefs } from '../db/schema.js';
+import { createDevice, createGroup, createInvite, revokeDevice } from '../admin/commands.js';
+import { blobRefs, members, secretDismissals, secretFindings } from '../db/schema.js';
 import { SCAN_MAX_BYTES } from '../secrets/scan-blob.js';
 import { buildServer } from '../server.js';
 import {
   cleanupDir,
+  createTestTransport,
   makeApp,
   makeConfig,
   makeTempDataDir,
   seedGroupWithDevice,
+  seedMember,
+  seedWebSession,
+  seedWebUser,
 } from '../test-helpers.js';
 
 // sha256 of the empty string
@@ -1499,6 +1503,422 @@ describe('PUT /api/blob/:hash — 422 findings (T3)', () => {
       const json = res.json() as { findings: Array<{ kind: string; fingerprint: string }> };
       const fingerprints = json.findings.map((f) => f.fingerprint);
       expect(fingerprints).toContain(fpB);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PARCHE-014 (S7/C.2) — un descarte de grupo exime el gate igual que la
+// cabecera. Tests básicos de humo; la matriz 4 completa la cubre el tester.
+// ---------------------------------------------------------------------------
+describe('PUT /api/blob/:hash — gate honra descartes de grupo (PARCHE-014)', () => {
+  let dataDir: string;
+
+  beforeEach(async () => {
+    dataDir = await makeTempDataDir();
+  });
+
+  afterEach(async () => {
+    await cleanupDir(dataDir);
+  });
+
+  async function appWithGate(gate: 'report' | 'block') {
+    const logStream = new PassThrough();
+    let logOutput = '';
+    logStream.on('data', (chunk: Buffer) => {
+      logOutput += chunk.toString();
+    });
+    const app = await buildServer(
+      { ...makeConfig(dataDir, { secretGate: gate }), logLevel: 'info' },
+      // transport: habilita las rutas web (dismiss/revoke) usadas por los
+      // tests de scoping/revocación de este describe (PARCHE-014).
+      { logStream, transport: createTestTransport().transporter },
+    );
+    const seeded = await seedGroupWithDevice(app);
+    return {
+      app,
+      authHeader: seeded.authHeader,
+      groupId: seeded.groupId,
+      groupSlug: seeded.groupSlug,
+      userId: seeded.userId,
+      getLog: () => logOutput,
+    };
+  }
+
+  function insertDismissal(
+    app: FastifyInstance,
+    groupId: string,
+    userId: string,
+    fingerprint: string,
+    kind: string,
+  ) {
+    app.db
+      .insert(secretDismissals)
+      .values({
+        groupId,
+        fingerprint,
+        kind,
+        reason: 'dummy',
+        createdBy: userId,
+        createdAt: new Date().toISOString(),
+      })
+      .run();
+  }
+
+  it('un descarte de grupo exime el gate en block (source: group_dismissal)', async () => {
+    const { app, authHeader, groupId, userId, getLog } = await appWithGate('block');
+    try {
+      const secret = 'AKIAIOSFODNN7EXAMPLE';
+      const body = Buffer.from(`aws: ${secret}\n`);
+      const hash = sha256(body);
+      const fingerprint = createHash('sha256')
+        .update(`aws-access-key\n${secret}`)
+        .digest('hex')
+        .slice(0, 12);
+
+      insertDismissal(app, groupId, userId, fingerprint, 'aws-access-key');
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: { 'content-type': 'text/plain', authorization: authHeader },
+      });
+
+      expect(res.statusCode).toBe(201);
+      const log = getLog();
+      expect(log).toContain('"source":"group_dismissal"');
+      expect(log).toContain('"allowed":true');
+      expect(log).not.toContain(secret);
+      expect(log).not.toContain(fingerprint);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('500 descartes vivos del grupo + 1 fingerprint descartado en el blob → pasa en block', async () => {
+    const { app, authHeader, groupId, userId } = await appWithGate('block');
+    try {
+      // 500 descartes "de relleno" — nunca deben afectar el tope de 100 del
+      // gate: el IN lo llena el blob, no el tamaño del grupo (§S7).
+      for (let i = 0; i < 500; i++) {
+        insertDismissal(app, groupId, userId, `filler${String(i).padStart(6, '0')}`, 'other');
+      }
+
+      const secret = 'AKIAIOSFODNN7EXAMPLE';
+      const fingerprint = createHash('sha256')
+        .update(`aws-access-key\n${secret}`)
+        .digest('hex')
+        .slice(0, 12);
+      insertDismissal(app, groupId, userId, fingerprint, 'aws-access-key');
+
+      const body = Buffer.from(`aws: ${secret}\n`);
+      const hash = sha256(body);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: { 'content-type': 'text/plain', authorization: authHeader },
+      });
+
+      expect(res.statusCode).toBe(201);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('blob con 101 fingerprints distintos no cubiertos por la cabecera → 422, nunca 500', async () => {
+    const { app, authHeader } = await appWithGate('block');
+    try {
+      // 101 AWS access keys de juguete, todas distintas (fingerprints distintos).
+      const lines: string[] = [];
+      for (let i = 0; i < 101; i++) {
+        const suffix = i.toString(36).toUpperCase().padStart(16, '0');
+        lines.push(`key${i}: AKIA${suffix}`);
+      }
+      const body = Buffer.from(lines.join('\n') + '\n');
+      const hash = sha256(body);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: { 'content-type': 'text/plain', authorization: authHeader },
+      });
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json<{ error: string }>().error).toBe('secret_detected');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('el dispositivo de un editor se beneficia del descarte creado por el owner (el gate no mira rol)', async () => {
+    const { app, groupId, groupSlug, userId: ownerId } = await appWithGate('block');
+    try {
+      const secret = 'AKIAIOSFODNN7EXAMPLE';
+      const fingerprint = createHash('sha256')
+        .update(`aws-access-key\n${secret}`)
+        .digest('hex')
+        .slice(0, 12);
+      insertDismissal(app, groupId, ownerId, fingerprint, 'aws-access-key');
+
+      // Dispositivo propio de un `editor` del mismo grupo.
+      const editor = seedWebUser(app, { email: 'editor-gate@secrets.test' });
+      seedMember(app, { groupSlug, userId: editor.userId, role: 'editor' });
+      const editorDevice = createDevice(app.db, { group: groupSlug, email: editor.email });
+
+      const body = Buffer.from(`aws: ${secret}\n`);
+      const hash = sha256(body);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: {
+          'content-type': 'text/plain',
+          authorization: `Bearer ${editorDevice.deviceToken}`,
+        },
+      });
+
+      expect(res.statusCode).toBe(201);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('un descarte cuyo creador fue removido del grupo sigue eximiendo el gate (Q5)', async () => {
+    const { app, groupId, groupSlug, userId } = await appWithGate('block');
+    try {
+      const secret = 'AKIAIOSFODNN7EXAMPLE';
+      const fingerprint = createHash('sha256')
+        .update(`aws-access-key\n${secret}`)
+        .digest('hex')
+        .slice(0, 12);
+      insertDismissal(app, groupId, userId, fingerprint, 'aws-access-key');
+
+      // Un segundo miembro ACTIVO, cuyo dispositivo probará la exención —
+      // distinto del creador del descarte, para que el 401 esperado al
+      // remover al creador de su propia membresía no se confunda con el
+      // comportamiento del gate que este test quiere probar.
+      const other = seedWebUser(app, { email: 'other-member@secrets.test' });
+      seedMember(app, { groupSlug, userId: other.userId, role: 'editor' });
+      const otherDevice = createDevice(app.db, { group: groupSlug, email: other.email });
+
+      // El creador del descarte deja de ser miembro (tombstone, nunca DELETE).
+      app.db
+        .update(members)
+        .set({ removedAt: new Date().toISOString() })
+        .where(and(eq(members.groupId, groupId), eq(members.userId, userId)))
+        .run();
+
+      const body = Buffer.from(`aws: ${secret}\n`);
+      const hash = sha256(body);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: {
+          'content-type': 'text/plain',
+          authorization: `Bearer ${otherDevice.deviceToken}`,
+        },
+      });
+
+      expect(res.statusCode).toBe(201);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('la línea de log con allowed:true tiene EXACTAMENTE {groupId,userId,deviceId,kinds,allowed,source}', async () => {
+    const { app, authHeader, groupId, userId, getLog } = await appWithGate('block');
+    try {
+      const secret = 'AKIAIOSFODNN7EXAMPLE';
+      const fingerprint = createHash('sha256')
+        .update(`aws-access-key\n${secret}`)
+        .digest('hex')
+        .slice(0, 12);
+      insertDismissal(app, groupId, userId, fingerprint, 'aws-access-key');
+
+      const body = Buffer.from(`aws: ${secret}\n`);
+      const hash = sha256(body);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: { 'content-type': 'text/plain', authorization: authHeader },
+      });
+      expect(res.statusCode).toBe(201);
+
+      const lines = getLog()
+        .split('\n')
+        .filter((l) => l.includes('"allowed":true'));
+      expect(lines).toHaveLength(1);
+      const parsed = JSON.parse(lines[0]!) as Record<string, unknown>;
+
+      const expectedKeys = ['groupId', 'userId', 'deviceId', 'kinds', 'allowed', 'source'].sort();
+      const actualKeys = ['groupId', 'userId', 'deviceId', 'kinds', 'allowed', 'source'].filter(
+        (k) => k in parsed,
+      );
+      // Las 6 claves de dominio están, y ninguna otra clave de dominio
+      // (level/time/pid/hostname/msg son infraestructura de pino, no de
+      // dominio — se excluyen explícitamente de esta comparación).
+      expect(actualKeys.sort()).toEqual(expectedKeys);
+      expect(parsed.fingerprint).toBeUndefined();
+      expect(parsed.line).toBeUndefined();
+      expect(parsed.value).toBeUndefined();
+      expect(parsed.source).toBe('group_dismissal');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('blob con MÁS DE 1000 hallazgos (mismo valor repetido) → 422, nunca 500', async () => {
+    const { app, authHeader } = await appWithGate('block');
+    try {
+      const secret = 'AKIAIOSFODNN7EXAMPLE';
+      const lines: string[] = [];
+      for (let i = 0; i < 1001; i++) {
+        lines.push(`line ${i}: ${secret}`);
+      }
+      const body = Buffer.from(lines.join('\n') + '\n');
+      const hash = sha256(body);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: { 'content-type': 'text/plain', authorization: authHeader },
+      });
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json<{ error: string }>().error).toBe('secret_detected');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('revocar un descarte vía el endpoint web hace que el gate vuelva a bloquear (block)', async () => {
+    const { app, authHeader, groupId, groupSlug, userId } = await appWithGate('block');
+    try {
+      const secret = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+      const body = Buffer.from(`aws: ${secret}\n`);
+      const hash = sha256(body);
+      const fingerprint = createHash('sha256')
+        .update(`aws-access-key\n${secret}`)
+        .digest('hex')
+        .slice(0, 12);
+
+      const [findingRow] = app.db
+        .insert(secretFindings)
+        .values({
+          groupId,
+          path: 'revoke-gate.md',
+          hash: 'a'.repeat(64),
+          kind: 'aws-access-key',
+          fingerprint,
+          foundAt: new Date().toISOString(),
+          resolvedAt: null,
+          acknowledgedAt: null,
+          acknowledgedBy: null,
+        })
+        .returning({ id: secretFindings.id })
+        .all();
+
+      const ownerSession = seedWebSession(app, userId);
+
+      const dismissRes = await app.inject({
+        method: 'POST',
+        url: `/api/web/g/${groupSlug}/secrets/${findingRow!.id}/dismiss`,
+        headers: { 'content-type': 'application/json', 'x-parche-csrf': '1' },
+        cookies: { parche_session: ownerSession },
+        payload: { reason: 'false_positive' },
+      });
+      expect(dismissRes.statusCode).toBe(200);
+      const { dismissalId } = dismissRes.json<{ dismissalId: number }>();
+
+      const revokeRes = await app.inject({
+        method: 'POST',
+        url: `/api/web/g/${groupSlug}/secrets/dismissals/${dismissalId}/revoke`,
+        headers: { 'content-type': 'application/json', 'x-parche-csrf': '1' },
+        cookies: { parche_session: ownerSession },
+        payload: {},
+      });
+      expect(revokeRes.statusCode).toBe(200);
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: { 'content-type': 'text/plain', authorization: authHeader },
+      });
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json<{ error: string }>().error).toBe('secret_detected');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('un descarte creado en el grupo A nunca exime el gate para el grupo B (scoping por grupo)', async () => {
+    const {
+      app,
+      groupId: groupIdA,
+      groupSlug: groupSlugA,
+      userId: userIdA,
+    } = await appWithGate('block');
+    try {
+      const secret = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+      const body = Buffer.from(`aws: ${secret}\n`);
+      const hash = sha256(body);
+      const fingerprint = createHash('sha256')
+        .update(`aws-access-key\n${secret}`)
+        .digest('hex')
+        .slice(0, 12);
+
+      const [findingRow] = app.db
+        .insert(secretFindings)
+        .values({
+          groupId: groupIdA,
+          path: 'scoped.md',
+          hash: 'a'.repeat(64),
+          kind: 'aws-access-key',
+          fingerprint,
+          foundAt: new Date().toISOString(),
+          resolvedAt: null,
+          acknowledgedAt: null,
+          acknowledgedBy: null,
+        })
+        .returning({ id: secretFindings.id })
+        .all();
+
+      const ownerSessionA = seedWebSession(app, userIdA);
+
+      const dismissRes = await app.inject({
+        method: 'POST',
+        url: `/api/web/g/${groupSlugA}/secrets/${findingRow!.id}/dismiss`,
+        headers: { 'content-type': 'application/json', 'x-parche-csrf': '1' },
+        cookies: { parche_session: ownerSessionA },
+        payload: { reason: 'false_positive' },
+      });
+      expect(dismissRes.statusCode).toBe(200);
+
+      const groupB = await seedGroupWithDevice(app, { slug: `scoped-group-b-${groupIdA}` });
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/blob/${hash}`,
+        payload: body,
+        headers: { 'content-type': 'text/plain', authorization: groupB.authHeader },
+      });
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json<{ error: string }>().error).toBe('secret_detected');
     } finally {
       await app.close();
     }

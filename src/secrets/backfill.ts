@@ -1,3 +1,19 @@
+/**
+ * secrets/backfill.ts — PARCHE-012/PARCHE-013.
+ *
+ * PARCHE-014 (A2/C.1 — decisión documentada, ver `scan-path.ts` para el
+ * detalle completo) — este backfill NO consulta `secret_dismissals`: la
+ * reconciliación de hallazgos no cambia por los descartes de grupo, solo las
+ * superficies de lectura (`GET /secrets`, el gate de `blobs.ts`) los
+ * excluyen. `runSecretScan` recorre TODOS los heads vivos de TODOS los
+ * grupos en cada arranque (más el re-escaneo por `rules_version` de 013, con
+ * paginación keyset de `BATCH_SIZE` = 500) — una query de descartes por
+ * hallazgo o por ruta convertiría el arranque en un N+1 proporcional al
+ * vault completo. PROHIBIDO añadir esa consulta dentro de los bucles de este
+ * módulo o de `scan-path.ts`; si alguna lógica futura la necesitara, debe
+ * cargarse una sola vez por lote de 500 (nunca por fila), igual que
+ * `lookupGroupDismissals` hace para el gate de `blobs.ts`.
+ */
 import { isScannable } from '@chamba/core';
 import { and, eq, isNull, like, or, sql } from 'drizzle-orm';
 import type { AppDb } from '../db/client.js';

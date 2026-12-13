@@ -9,14 +9,17 @@ import {
   type ActivityEvent,
   api,
   type ConflictRow,
-  type SecretFindingItem,
+  type DismissReason,
+  type DismissResult,
   type SecretsResponse,
   type SummaryResponse,
   type TopicsResponse,
 } from '../api.ts';
 import { ActivityFeed } from '../components/activity-feed.tsx';
 import { useCopy } from '../components/copyable.tsx';
+import { DISMISS_REASON_LABELS, DismissDialog } from '../components/dismiss-dialog.tsx';
 import { Header } from '../components/header.tsx';
+import { SecretsBanner } from '../components/secrets-banner.tsx';
 import { StatusBadge } from '../components/status-badge.tsx';
 import { VaultTree } from '../components/vault-tree.tsx';
 import { avatarBg, timeAgo } from '../lib/time.ts';
@@ -155,110 +158,15 @@ function SyncBlock() {
 }
 
 // ---------------------------------------------------------------------------
-// PARCHE-012 — aviso de secretos (solo owner/admin). Nunca renderiza
-// fingerprint, line ni el valor del secreto: solo path · kind · since.
+// PARCHE-014 — "No es un secreto" descarta por fingerprint, en todo el grupo
+// (un hallazgo o todos los de una nota, D.2). Nunca se agrupa en un solo
+// descarte: "en toda la nota" manda N POSTs individuales, cada uno con su
+// propio dismissalId y su propio Deshacer (decisión Q3).
 // ---------------------------------------------------------------------------
 
-function SecretsBanner({
-  title,
-  items,
-  hasMore,
-  total,
-  slug,
-  ariaLabel,
-  onAck,
-}: {
-  title: string;
-  items: SecretFindingItem[];
-  hasMore: boolean;
-  total: number;
-  slug: string;
-  ariaLabel: string;
-  onAck: (id: number) => void;
-}) {
-  if (items.length === 0) return null;
-
-  return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
-        padding: '12px 16px',
-        border: '1px solid oklch(0.83 0.11 88 / 0.45)',
-        borderRadius: 6,
-        background: 'oklch(0.83 0.11 88 / 0.06)',
-      }}
-    >
-      <span style={{ fontSize: 14 }}>
-        <strong style={{ fontWeight: 600, color: 'var(--warn-text)' }}>{title}</strong>
-      </span>
-      <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-        Quitar el valor de la nota no lo borra del historial:{' '}
-        <strong style={{ color: 'var(--warn-text)' }}>rota la credencial</strong>.
-      </span>
-      <ul
-        aria-label={ariaLabel}
-        style={{
-          margin: 0,
-          padding: 0,
-          listStyle: 'none',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 6,
-        }}
-      >
-        {items.map((item) => (
-          <li
-            key={item.id}
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              fontSize: 13,
-            }}
-          >
-            <span>
-              <Link
-                to={`/g/${slug}/n/${item.path}`}
-                style={{ color: 'var(--warn-text)', textDecoration: 'underline' }}
-              >
-                {item.path}
-              </Link>{' '}
-              · {item.kind} · desde <span title={item.since}>{timeAgo(item.since)}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => onAck(item.id)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                height: 28,
-                padding: '0 10px',
-                borderRadius: 5,
-                border: '1px solid oklch(0.83 0.11 88 / 0.6)',
-                background: 'transparent',
-                color: 'var(--warn-text)',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Ya roté la credencial
-            </button>
-          </li>
-        ))}
-      </ul>
-      {hasMore && (
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-          y {Math.max(total - items.length, 0)} más…
-        </span>
-      )}
-    </div>
-  );
-}
+type DismissTarget =
+  | { type: 'finding'; id: number; kind: string; path: string }
+  | { type: 'note'; path: string; ids: number[] };
 
 export function DashboardPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -278,6 +186,19 @@ export function DashboardPage() {
   const [secrets, setSecrets] = useState<SecretsResponse | null>(null);
   const [vaultOpen, setVaultOpen] = useState(false);
   const vaultRef = useRef<HTMLDetailsElement>(null);
+
+  // PARCHE-014 — diálogo de "No es un secreto".
+  const [dismissTarget, setDismissTarget] = useState<DismissTarget | null>(null);
+  const [dismissSubmitting, setDismissSubmitting] = useState(false);
+  const [dismissResult, setDismissResult] = useState<string | null>(null);
+  const [dismissDone, setDismissDone] = useState(false);
+  const dismissTriggerRef = useRef<HTMLElement | null>(null);
+
+  // Notas con una acción masiva en curso — deshabilita sus botones mientras corre
+  // ("en toda la nota" / "Ya roté todas"), por lista (son hot-paths acotados, S9 pt8).
+  const [runningDismissNotes, setRunningDismissNotes] = useState<Set<string>>(new Set());
+  const [runningAckNotes, setRunningAckNotes] = useState<Set<string>>(new Set());
+  const [bulkAckMessage, setBulkAckMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!slug) return;
@@ -324,35 +245,161 @@ export function DashboardPage() {
       });
   }, [slug, navigate]);
 
+  const refetchSecrets = () => {
+    if (!slug) return;
+    api
+      .getSecrets(slug)
+      .then(setSecrets)
+      .catch(() => {
+        // Non-fatal: the dashboard keeps showing the last known state.
+      });
+  };
+
+  // S5 (B.4) — "Ya roté la credencial" solo existe en `pendingRotation`: el
+  // ack sobre un hallazgo de `open` ahora devuelve 409 `still_present` y el
+  // botón ya no se renderiza ahí (ver `showAck` más abajo), así que no hay
+  // rama "abierto" que mantener aquí.
   const handleAckSecret = async (id: number) => {
     if (!slug) return;
     try {
       await api.ackSecret(slug, id);
-      // Un hallazgo abierto (resolved_at IS NULL) sigue siendo un secreto vivo en el
-      // head actual — el ack no lo cierra, así que debe seguir listado en `open`.
-      // Solo se quita de `pendingRotation` (ya resuelto, solo faltaba el acuse).
-      // Luego se refetchea /secrets para que los counts/total reflejen la verdad del
-      // server en vez de un estado local potencialmente desincronizado.
-      setSecrets((prev) =>
-        prev
-          ? {
-              ...prev,
-              pendingRotation: {
-                ...prev.pendingRotation,
-                items: prev.pendingRotation.items.filter((i) => i.id !== id),
-              },
-            }
-          : prev,
+      setBulkAckMessage(null);
+    } catch (err) {
+      // El ítem se queda visible y la persona puede reintentar — pero ya no
+      // se traga el error en silencio: se reusa el mismo canal de mensaje
+      // que "Ya roté todas" para avisar qué pasó (409 still_present u otro).
+      const status = (err as { status?: number }).status;
+      setBulkAckMessage(
+        status === 409
+          ? 'El valor sigue en la nota; quítalo o descártalo.'
+          : 'No se pudo marcar como rotado. Vuelve a intentarlo.',
       );
-      api
-        .getSecrets(slug)
-        .then(setSecrets)
-        .catch(() => {
-          // Non-fatal: the optimistic pendingRotation update above still stands.
-        });
-    } catch {
-      // silent — el ítem se queda visible y la persona puede reintentar
     }
+    refetchSecrets();
+  };
+
+  // D.3 — "Ya roté todas" por nota: N POSTs secuenciales (ack ya es idempotente),
+  // deshabilitado mientras corre, se detiene en 429 con un mensaje en vez de
+  // seguir martillando (S9 pt8/pt9).
+  const handleAckNote = async (path: string, ids: number[]) => {
+    if (!slug) return;
+    setBulkAckMessage(null);
+    setRunningAckNotes((prev) => new Set(prev).add(path));
+    let successCount = 0;
+    let stoppedMsg: string | null = null;
+    for (const id of ids) {
+      try {
+        await api.ackSecret(slug, id);
+        successCount++;
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        stoppedMsg =
+          status === 429
+            ? `Se marcaron ${successCount} de ${ids.length}. Espera un momento y vuelve a intentarlo.`
+            : `Se marcaron ${successCount} de ${ids.length}. Vuelve a intentarlo.`;
+        break;
+      }
+    }
+    setRunningAckNotes((prev) => {
+      const next = new Set(prev);
+      next.delete(path);
+      return next;
+    });
+    if (stoppedMsg) setBulkAckMessage(stoppedMsg);
+    refetchSecrets();
+  };
+
+  // PARCHE-014 (D.2/Q6) — "No es un secreto", por hallazgo o por nota (N
+  // descartes individuales). Abre el diálogo de motivo; el POST real va en
+  // `submitDismiss`, disparado al confirmar.
+  const openDismissDialog = (target: DismissTarget) => {
+    dismissTriggerRef.current = document.activeElement as HTMLElement | null;
+    setDismissTarget(target);
+    setDismissResult(null);
+    setDismissDone(false);
+  };
+
+  const closeDismissDialog = () => {
+    setDismissTarget(null);
+    setDismissSubmitting(false);
+    setDismissResult(null);
+    setDismissDone(false);
+    dismissTriggerRef.current?.focus();
+    dismissTriggerRef.current = null;
+  };
+
+  const submitDismiss = async (reason: DismissReason, note: string) => {
+    if (!dismissTarget || !slug) return;
+    const target = dismissTarget;
+    const ids = target.type === 'finding' ? [target.id] : target.ids;
+    const notePath = target.type === 'note' ? target.path : null;
+
+    setDismissSubmitting(true);
+    if (notePath) {
+      setRunningDismissNotes((prev) => new Set(prev).add(notePath));
+    }
+
+    let successCount = 0;
+    let already: DismissResult | null = null;
+    let errorMsg: string | null = null;
+
+    for (const id of ids) {
+      try {
+        // Idempotente: reintentar tras un corte parcial es seguro — los ya
+        // descartados devuelven 200 con alreadyDismissed:true (S9 pt9).
+        const res = await api.dismissSecret(slug, id, reason, note || undefined);
+        successCount++;
+        if (res.alreadyDismissed) already = res;
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        if (status === 429) {
+          errorMsg = `Se descartaron ${successCount} de ${ids.length}. Espera un momento y vuelve a intentarlo.`;
+        } else if (status === 422) {
+          errorMsg = 'La nota contiene algo con forma de secreto; quítalo e inténtalo de nuevo.';
+        } else {
+          errorMsg = `Se descartaron ${successCount} de ${ids.length}. Vuelve a intentarlo.`;
+        }
+        break;
+      }
+    }
+
+    setDismissSubmitting(false);
+    if (notePath) {
+      setRunningDismissNotes((prev) => {
+        const next = new Set(prev);
+        next.delete(notePath);
+        return next;
+      });
+    }
+    refetchSecrets();
+
+    if (errorMsg) {
+      setDismissResult(errorMsg);
+      setDismissDone(true);
+      return;
+    }
+    if (ids.length > 1) {
+      setDismissResult(`Se descartaron ${successCount} de ${ids.length}.`);
+      setDismissDone(true);
+      return;
+    }
+    if (already) {
+      setDismissResult(`Ya estaba descartado como "${DISMISS_REASON_LABELS[already.reason]}".`);
+      setDismissDone(true);
+      return;
+    }
+    closeDismissDialog();
+  };
+
+  // D.4 — "Deshacer" en Ignorados: disponible para cualquier owner/admin (Q2).
+  const handleRevoke = async (dismissalId: number) => {
+    if (!slug) return;
+    try {
+      await api.revokeDismissal(slug, dismissalId);
+    } catch {
+      // silent — la entrada se queda en Ignorados y la persona puede reintentar
+    }
+    refetchSecrets();
   };
 
   const handleLoadMore = async () => {
@@ -653,28 +700,131 @@ export function DashboardPage() {
               </h2>
             </div>
 
-            {/* PARCHE-012 — aviso de secretos (encima del banner de conflictos) */}
+            {/* PARCHE-012/014 — aviso de secretos (encima del banner de conflictos) */}
+            {/* D.1 — título "N notas · M hallazgos": open.count son notas distintas
+                (COUNT DISTINCT path), open.total son hallazgos (filas); con la
+                agrupación por nota del lado cliente los dos números cuadran. */}
             {secrets && secrets.open.count > 0 && (
               <SecretsBanner
-                title={`${secrets.open.count} nota${secrets.open.count > 1 ? 's' : ''} con posibles secretos`}
+                title={`${secrets.open.count} nota${secrets.open.count > 1 ? 's' : ''} · ${secrets.open.total} hallazgo${secrets.open.total > 1 ? 's' : ''}`}
                 items={secrets.open.items}
                 hasMore={secrets.open.hasMore}
                 total={secrets.open.total}
                 slug={slug ?? ''}
                 ariaLabel="Notas con posibles secretos"
-                onAck={handleAckSecret}
+                showAck={false}
+                runningNotes={runningDismissNotes}
+                onDismissFinding={(id, kind, path) =>
+                  openDismissDialog({ type: 'finding', id, kind, path })
+                }
+                onDismissNote={(path, ids) => openDismissDialog({ type: 'note', path, ids })}
               />
             )}
             {secrets && secrets.pendingRotation.count > 0 && (
-              <SecretsBanner
-                title="Pendiente rotar credencial"
-                items={secrets.pendingRotation.items}
-                hasMore={secrets.pendingRotation.hasMore}
-                total={secrets.pendingRotation.total}
-                slug={slug ?? ''}
-                ariaLabel="Notas pendientes de rotar credencial"
-                onAck={handleAckSecret}
-              />
+              <>
+                {bulkAckMessage && (
+                  <span style={{ fontSize: 12, color: 'var(--warn-text)' }}>{bulkAckMessage}</span>
+                )}
+                <SecretsBanner
+                  title="Pendiente rotar credencial"
+                  items={secrets.pendingRotation.items}
+                  hasMore={secrets.pendingRotation.hasMore}
+                  total={secrets.pendingRotation.total}
+                  slug={slug ?? ''}
+                  ariaLabel="Notas pendientes de rotar credencial"
+                  showAck={true}
+                  runningNotes={new Set([...runningDismissNotes, ...runningAckNotes])}
+                  onAck={handleAckSecret}
+                  onAckNote={(path, ids) => void handleAckNote(path, ids)}
+                  onDismissFinding={(id, kind, path) =>
+                    openDismissDialog({ type: 'finding', id, kind, path })
+                  }
+                  onDismissNote={(path, ids) => openDismissDialog({ type: 'note', path, ids })}
+                />
+              </>
+            )}
+
+            {/* PARCHE-014 (D.4) — sección plegable "Ignorados (N)" con Deshacer. */}
+            {secrets && secrets.dismissed.count > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  padding: '12px 16px',
+                  border: '1px solid var(--border)',
+                  borderRadius: 6,
+                }}
+              >
+                <details>
+                  <summary style={{ fontSize: 14, cursor: 'pointer', fontWeight: 600 }}>
+                    Ignorados ({secrets.dismissed.count})
+                  </summary>
+                  <ul
+                    aria-label="Hallazgos ignorados"
+                    style={{
+                      margin: '8px 0 0',
+                      padding: 0,
+                      listStyle: 'none',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    {secrets.dismissed.items.map((item) => (
+                      <li
+                        key={item.dismissalId}
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          fontSize: 13,
+                        }}
+                      >
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span>
+                            {item.kind} · {DISMISS_REASON_LABELS[item.reason]}
+                            {item.note ? ` — "${item.note}"` : ''}
+                          </span>
+                          <span style={{ color: 'var(--muted)', fontSize: 12 }}>
+                            {item.by}
+                            {item.byFormerMember ? ' · ex-miembro' : ''} ·{' '}
+                            <span title={item.at}>{timeAgo(item.at)}</span> ·{' '}
+                            {item.paths.join(', ')}
+                            {item.morePaths > 0 ? ` y ${item.morePaths} más` : ''}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleRevoke(item.dismissalId)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            height: 28,
+                            padding: '0 10px',
+                            borderRadius: 5,
+                            border: '1px solid var(--border)',
+                            background: 'transparent',
+                            color: 'var(--text)',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Deshacer
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {secrets.dismissed.hasMore && (
+                    <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+                      y {Math.max(secrets.dismissed.total - secrets.dismissed.items.length, 0)} más…
+                    </span>
+                  )}
+                </details>
+              </div>
             )}
 
             {/* Conflict banner */}
@@ -784,6 +934,22 @@ export function DashboardPage() {
           .vault-desktop { display: none !important; }
         }
       `}</style>
+
+      {/* PARCHE-014 — diálogo de "No es un secreto" */}
+      {dismissTarget && (
+        <DismissDialog
+          heading={
+            dismissTarget.type === 'finding'
+              ? `${dismissTarget.kind} en ${dismissTarget.path}`
+              : `${dismissTarget.ids.length} hallazgos en ${dismissTarget.path}`
+          }
+          resultMessage={dismissResult}
+          submitting={dismissSubmitting}
+          done={dismissDone}
+          onConfirm={(reason, note) => void submitDismiss(reason, note)}
+          onCancel={closeDismissDialog}
+        />
+      )}
     </div>
   );
 }

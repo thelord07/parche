@@ -36,6 +36,13 @@
       "when": 1794534276947,
       "tag": "0004_nasty_ironclad",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797078137710,
+      "tag": "0005_military_doctor_octopus",
+      "breakpoints": true
     }
   ]
 }

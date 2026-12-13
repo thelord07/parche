@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ const TREE = { path: '', items: [] };
 const EMPTY_SECRETS = {
   open: { count: 0, items: [], hasMore: false, total: 0 },
   pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+  dismissed: { count: 0, items: [], hasMore: false, total: 0 },
 };
 
 function renderDashboard() {
@@ -143,30 +144,43 @@ describe('DashboardPage', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // PARCHE-012 — secrets banner
+  // PARCHE-012/014 — secrets banner: agrupación por nota, descartes, ignorados
   // ---------------------------------------------------------------------------
 
-  const TWO_FINDINGS_SECRETS = {
+  const FOUR_FINDINGS_ONE_NOTE_SECRETS = {
     open: {
       count: 1,
       items: [
         {
           id: 1,
-          path: 'security/credenciales-viejas.md',
+          path: 'plans/dummies-qa.md',
           kind: 'aws-access-key',
           since: new Date().toISOString(),
         },
         {
           id: 2,
-          path: 'security/credenciales-viejas.md',
-          kind: 'parche-token',
+          path: 'plans/dummies-qa.md',
+          kind: 'aws-access-key',
+          since: new Date().toISOString(),
+        },
+        {
+          id: 3,
+          path: 'plans/dummies-qa.md',
+          kind: 'openai-key',
+          since: new Date().toISOString(),
+        },
+        {
+          id: 4,
+          path: 'plans/dummies-qa.md',
+          kind: 'openai-key',
           since: new Date().toISOString(),
         },
       ],
       hasMore: false,
-      total: 2,
+      total: 4,
     },
     pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+    dismissed: { count: 0, items: [], hasMore: false, total: 0 },
   };
 
   function mockFetchWithSecrets(role: string, secrets: unknown) {
@@ -186,54 +200,68 @@ describe('DashboardPage', () => {
     return getSecretsSpy;
   }
 
-  it('owner with 2 findings on 1 note → shows "1 nota con posibles secretos" and 2 rows', async () => {
-    mockFetchWithSecrets('owner', TWO_FINDINGS_SECRETS);
+  it('matrix 7 — groups by note and the title reads "N notas · M hallazgos"', async () => {
+    mockFetchWithSecrets('owner', FOUR_FINDINGS_ONE_NOTE_SECRETS);
     renderDashboard();
-    await waitFor(() =>
-      expect(screen.getByText(/1 nota con posibles secretos/i)).toBeInTheDocument(),
-    );
-    expect(screen.getByText(/aws-access-key/)).toBeInTheDocument();
-    expect(screen.getByText(/parche-token/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/1 nota · 4 hallazgos/i)).toBeInTheDocument());
+    // One grouped row, not four: the path + per-kind counts appear once as the summary.
+    expect(
+      screen.getByText(/plans\/dummies-qa\.md.*aws-access-key ×2.*openai-key ×2/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/rota la credencial/i)).toBeInTheDocument();
   });
 
-  it('admin → the banner appears too', async () => {
-    mockFetchWithSecrets('admin', TWO_FINDINGS_SECRETS);
+  it('expanding the note row shows each individual finding (kind + date)', async () => {
+    mockFetchWithSecrets('owner', FOUR_FINDINGS_ONE_NOTE_SECRETS);
     renderDashboard();
-    await waitFor(() =>
-      expect(screen.getByText(/1 nota con posibles secretos/i)).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByText(/1 nota · 4 hallazgos/i)).toBeInTheDocument());
+    const summary = screen.getByText(/plans\/dummies-qa\.md/);
+    await userEvent.click(summary);
+    // 4 "No es un secreto" buttons for the 4 individual findings, plus 1 for the whole note.
+    const perFindingButtons = screen.getAllByRole('button', { name: /^no es un secreto$/i });
+    expect(perFindingButtons).toHaveLength(4);
+  });
+
+  it('admin → the banner appears too', async () => {
+    mockFetchWithSecrets('admin', FOUR_FINDINGS_ONE_NOTE_SECRETS);
+    renderDashboard();
+    await waitFor(() => expect(screen.getByText(/1 nota · 4 hallazgos/i)).toBeInTheDocument());
   });
 
   it('editor → no banner, and /secrets is never fetched', async () => {
-    const spy = mockFetchWithSecrets('editor', TWO_FINDINGS_SECRETS);
+    const spy = mockFetchWithSecrets('editor', FOUR_FINDINGS_ONE_NOTE_SECRETS);
     renderDashboard();
     await waitFor(() => screen.getByRole('heading', { level: 1 }));
-    expect(screen.queryByText(/posibles secretos/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/hallazgos/i)).not.toBeInTheDocument();
     const calledSecrets = spy.mock.calls.some((c) => String(c[0]).includes('/secrets'));
     expect(calledSecrets).toBe(false);
   });
 
   it('reader → no banner, and /secrets is never fetched', async () => {
-    const spy = mockFetchWithSecrets('reader', TWO_FINDINGS_SECRETS);
+    const spy = mockFetchWithSecrets('reader', FOUR_FINDINGS_ONE_NOTE_SECRETS);
     renderDashboard();
     await waitFor(() => screen.getByRole('heading', { level: 1 }));
-    expect(screen.queryByText(/posibles secretos/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/hallazgos/i)).not.toBeInTheDocument();
     const calledSecrets = spy.mock.calls.some((c) => String(c[0]).includes('/secrets'));
     expect(calledSecrets).toBe(false);
   });
 
   it('the rendered DOM never contains a fingerprint-looking value', async () => {
-    mockFetchWithSecrets('owner', TWO_FINDINGS_SECRETS);
+    mockFetchWithSecrets('owner', FOUR_FINDINGS_ONE_NOTE_SECRETS);
     const { container } = renderDashboard();
-    await waitFor(() =>
-      expect(screen.getByText(/1 nota con posibles secretos/i)).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByText(/1 nota · 4 hallazgos/i)).toBeInTheDocument());
     expect(container.innerHTML).not.toMatch(/\bfingerprint\b/i);
     expect(container.innerHTML).not.toMatch(/"line":/);
   });
 
-  it('pendingRotation block shows "Pendiente rotar credencial" when there are resolved-but-unacked findings', async () => {
+  it('S5/B.4 — open findings never show "Ya roté la credencial" (ack removed from open)', async () => {
+    mockFetchWithSecrets('owner', FOUR_FINDINGS_ONE_NOTE_SECRETS);
+    renderDashboard();
+    await waitFor(() => expect(screen.getByText(/1 nota · 4 hallazgos/i)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /ya roté/i })).not.toBeInTheDocument();
+  });
+
+  it('pendingRotation block shows "Pendiente rotar credencial" and has ack buttons', async () => {
     const secrets = {
       open: { count: 0, items: [], hasMore: false, total: 0 },
       pendingRotation: {
@@ -244,12 +272,112 @@ describe('DashboardPage', () => {
         hasMore: false,
         total: 1,
       },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
     };
     mockFetchWithSecrets('owner', secrets);
     renderDashboard();
     await waitFor(() =>
       expect(screen.getByText(/pendiente rotar credencial/i)).toBeInTheDocument(),
     );
+    await userEvent.click(screen.getByText(/rotated\.md/));
+    expect(screen.getByRole('button', { name: /ya roté la credencial/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ya roté todas/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^no es un secreto$/i })).toBeInTheDocument();
+  });
+
+  it('D.3 — "Ya roté todas" dispara N POSTs de ack secuenciales, uno por hallazgo de la nota', async () => {
+    const THREE_PENDING_SECRETS = {
+      open: { count: 0, items: [], hasMore: false, total: 0 },
+      pendingRotation: {
+        count: 3,
+        items: [
+          { id: 10, path: 'rotated.md', kind: 'aws-access-key', since: new Date().toISOString() },
+          { id: 11, path: 'rotated.md', kind: 'openai-key', since: new Date().toISOString() },
+          { id: 12, path: 'rotated.md', kind: 'parche-token', since: new Date().toISOString() },
+        ],
+        hasMore: false,
+        total: 3,
+      },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
+    };
+    const ackedIds: number[] = [];
+    global.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      let response: unknown = TREE;
+      if (url.includes('/me')) response = ME;
+      else if (url.includes('/summary'))
+        response = { ...SUMMARY, group: { ...SUMMARY.group, role: 'owner' } };
+      else if (url.includes('/activity')) response = ACTIVITY;
+      else if (url.includes('/topics')) response = TOPICS;
+      else if (/\/secrets\/\d+\/ack$/.test(url)) {
+        const match = /\/secrets\/(\d+)\/ack$/.exec(url);
+        ackedIds.push(Number(match![1]));
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+      } else if (url.includes('/secrets')) response = THREE_PENDING_SECRETS;
+      else if (url.includes('/tree')) response = TREE;
+      return Promise.resolve({ ok: true, json: async () => response });
+    });
+
+    renderDashboard();
+    await waitFor(() =>
+      expect(screen.getByText(/pendiente rotar credencial/i)).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByText(/rotated\.md/));
+    await userEvent.click(screen.getByRole('button', { name: /ya roté todas/i }));
+
+    await waitFor(() => expect(ackedIds).toEqual([10, 11, 12]));
+  });
+
+  it('D.3 — "Ya roté todas" se detiene en un 429 a mitad de camino y muestra el progreso parcial', async () => {
+    const THREE_PENDING_SECRETS = {
+      open: { count: 0, items: [], hasMore: false, total: 0 },
+      pendingRotation: {
+        count: 3,
+        items: [
+          { id: 20, path: 'rotated.md', kind: 'aws-access-key', since: new Date().toISOString() },
+          { id: 21, path: 'rotated.md', kind: 'openai-key', since: new Date().toISOString() },
+          { id: 22, path: 'rotated.md', kind: 'parche-token', since: new Date().toISOString() },
+        ],
+        hasMore: false,
+        total: 3,
+      },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
+    };
+    let ackCallCount = 0;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      let response: unknown = TREE;
+      if (url.includes('/me')) response = ME;
+      else if (url.includes('/summary'))
+        response = { ...SUMMARY, group: { ...SUMMARY.group, role: 'owner' } };
+      else if (url.includes('/activity')) response = ACTIVITY;
+      else if (url.includes('/topics')) response = TOPICS;
+      else if (/\/secrets\/\d+\/ack$/.test(url)) {
+        ackCallCount++;
+        if (ackCallCount === 2) {
+          return Promise.resolve({
+            ok: false,
+            status: 429,
+            json: async () => ({ error: 'rate_limited' }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+      } else if (url.includes('/secrets')) response = THREE_PENDING_SECRETS;
+      else if (url.includes('/tree')) response = TREE;
+      return Promise.resolve({ ok: true, json: async () => response });
+    });
+
+    renderDashboard();
+    await waitFor(() =>
+      expect(screen.getByText(/pendiente rotar credencial/i)).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByText(/rotated\.md/));
+    await userEvent.click(screen.getByRole('button', { name: /ya roté todas/i }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/se marcaron 1 de 3\. espera un momento y vuelve a intentarlo\./i),
+      ).toBeInTheDocument(),
+    );
+    expect(ackCallCount).toBe(2);
   });
 
   it('shows "y N más…" with the exact remaining count when a list is truncated', async () => {
@@ -263,6 +391,7 @@ describe('DashboardPage', () => {
         total: 5,
       },
       pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
     };
     mockFetchWithSecrets('owner', secrets);
     renderDashboard();
@@ -270,28 +399,313 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(screen.getByText(/y 4 más…/i)).toBeInTheDocument());
   });
 
-  it('ack on an OPEN finding: POSTs ack, keeps the item visible in `open`, and refetches /secrets', async () => {
-    const secretsBeforeAck = {
+  it('matrix 7 (ronda 2) — with open.hasMore the per-note bulk dismiss is disabled, with a notice', async () => {
+    const secrets = {
       open: {
         count: 1,
         items: [
-          { id: 42, path: 'leak.md', kind: 'aws-access-key', since: new Date().toISOString() },
+          { id: 1, path: 'leak.md', kind: 'aws-access-key', since: new Date().toISOString() },
+        ],
+        hasMore: true,
+        total: 5,
+      },
+      pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
+    };
+    mockFetchWithSecrets('owner', secrets);
+    renderDashboard();
+    await waitFor(() => expect(screen.getByText(/y 4 más…/i)).toBeInTheDocument());
+    expect(screen.getByText(/hay más hallazgos de los que se muestran/i)).toBeInTheDocument();
+    const bulkBtn = screen.getByRole('button', { name: /no es un secreto \(en toda la nota\)/i });
+    expect(bulkBtn).toBeDisabled();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Matrix 7 — dismiss dialog + Ignorados + Deshacer + keyboard
+  // ---------------------------------------------------------------------------
+
+  const ONE_FINDING_SECRETS = {
+    open: {
+      count: 1,
+      items: [{ id: 42, path: 'leak.md', kind: 'aws-access-key', since: new Date().toISOString() }],
+      hasMore: false,
+      total: 1,
+    },
+    pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+    dismissed: { count: 0, items: [], hasMore: false, total: 0 },
+  };
+
+  function mockFetchForDismiss(options: {
+    secretsSequence: unknown[];
+    dismissResponse?: unknown;
+    dismissStatus?: number;
+  }) {
+    let getSecretsCallCount = 0;
+    const dismissCalls: Array<{ id: string; body: unknown }> = [];
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      const dismissMatch = /\/secrets\/(\d+)\/dismiss$/.exec(url);
+      if (dismissMatch) {
+        dismissCalls.push({ id: dismissMatch[1]!, body: JSON.parse(String(init?.body ?? '{}')) });
+        const status = options.dismissStatus ?? 200;
+        if (status !== 200) {
+          return Promise.resolve({
+            ok: false,
+            status,
+            json: async () => ({ error: status === 429 ? 'rate_limited' : 'secret_in_note' }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: async () =>
+            options.dismissResponse ?? {
+              dismissalId: 100,
+              reason: 'dummy',
+              alreadyDismissed: false,
+              ok: true,
+            },
+        });
+      }
+      let response: unknown = TREE;
+      if (url.includes('/me')) response = ME;
+      else if (url.includes('/summary')) response = SUMMARY;
+      else if (url.includes('/activity')) response = ACTIVITY;
+      else if (url.includes('/topics')) response = TOPICS;
+      else if (url.includes('/secrets')) {
+        response =
+          options.secretsSequence[
+            Math.min(getSecretsCallCount, options.secretsSequence.length - 1)
+          ];
+        getSecretsCallCount++;
+      } else if (url.includes('/tree')) response = TREE;
+      return Promise.resolve({ ok: true, json: async () => response });
+    });
+    global.fetch = fetchMock;
+    return { fetchMock, dismissCalls };
+  }
+
+  it('dismiss dialog: "No es un secreto" on a finding opens an accessible dialog and submits', async () => {
+    const afterDismiss = {
+      open: { count: 0, items: [], hasMore: false, total: 0 },
+      pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+      dismissed: {
+        count: 1,
+        items: [
+          {
+            dismissalId: 100,
+            kind: 'aws-access-key',
+            reason: 'dummy',
+            note: null,
+            by: 'Joys',
+            byFormerMember: false,
+            at: new Date().toISOString(),
+            paths: ['leak.md'],
+            morePaths: 0,
+          },
         ],
         hasMore: false,
         total: 1,
       },
-      pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
     };
-    // After ack, the server still reports it as open (resolved_at IS NULL — acking
-    // an open finding never resolves it) — only counts/total might change elsewhere.
-    const secretsAfterAck = secretsBeforeAck;
+    mockFetchForDismiss({ secretsSequence: [ONE_FINDING_SECRETS, afterDismiss] });
+    renderDashboard();
+    await waitFor(() => expect(screen.getByText(/leak\.md/)).toBeInTheDocument());
 
-    let ackCalled = false;
+    await userEvent.click(screen.getByRole('button', { name: /^no es un secreto$/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-labelledby');
+    expect(within(dialog).getByRole('radiogroup')).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('radio', { name: /de juguete/i }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /confirmar/i }));
+
+    // The finding leaves `open` (the "N notas · M hallazgos" banner disappears) —
+    // the path can legitimately still show up inside "Ignorados", so assert on
+    // the open-specific title rather than on the bare path text.
+    await waitFor(() => expect(screen.queryByText(/hallazgos$/i)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/ignorados \(1\)/i)).toBeInTheDocument());
+  });
+
+  it('dismiss dialog is keyboard operable: Esc closes and focus returns to the trigger', async () => {
+    mockFetchForDismiss({ secretsSequence: [ONE_FINDING_SECRETS] });
+    renderDashboard();
+    await waitFor(() => expect(screen.getByText(/leak\.md/)).toBeInTheDocument());
+
+    const trigger = screen.getByRole('button', { name: /^no es un secreto$/i });
+    trigger.focus();
+    await userEvent.click(trigger);
+
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('429 on the first POST of a bulk "en toda la nota" dismiss stops and reports partial progress', async () => {
+    const fourFindingsOneNote = {
+      open: {
+        count: 1,
+        items: [
+          { id: 1, path: 'dummies.md', kind: 'aws-access-key', since: new Date().toISOString() },
+          { id: 2, path: 'dummies.md', kind: 'aws-access-key', since: new Date().toISOString() },
+        ],
+        hasMore: false,
+        total: 2,
+      },
+      pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
+    };
+    let dismissCallCount = 0;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (/\/dismiss$/.test(url)) {
+        dismissCallCount++;
+        if (dismissCallCount === 1) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              dismissalId: 1,
+              reason: 'dummy',
+              alreadyDismissed: false,
+              ok: true,
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: false,
+          status: 429,
+          json: async () => ({ error: 'rate_limited' }),
+        });
+      }
+      let response: unknown = TREE;
+      if (url.includes('/me')) response = ME;
+      else if (url.includes('/summary')) response = SUMMARY;
+      else if (url.includes('/activity')) response = ACTIVITY;
+      else if (url.includes('/topics')) response = TOPICS;
+      else if (url.includes('/secrets')) response = fourFindingsOneNote;
+      else if (url.includes('/tree')) response = TREE;
+      return Promise.resolve({ ok: true, json: async () => response });
+    });
+
+    renderDashboard();
+    await waitFor(() => expect(screen.getByText(/1 nota · 2 hallazgos/i)).toBeInTheDocument());
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /no es un secreto \(en toda la nota\)/i }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /confirmar/i }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByText(/se descartaron 1 de 2/i)).toBeInTheDocument(),
+    );
+    // Only 2 POSTs went out — it stopped on the 429, never hammered further.
+    expect(dismissCallCount).toBe(2);
+  });
+
+  it('matrix 7b — "No es un secreto" on a Pendiente-rotar finding moves it to Ignorados, not to "ya roté"', async () => {
+    const pendingSecrets = {
+      open: { count: 0, items: [], hasMore: false, total: 0 },
+      pendingRotation: {
+        count: 1,
+        items: [
+          {
+            id: 9,
+            path: 'credencial-rotada.md',
+            kind: 'aws-access-key',
+            since: new Date().toISOString(),
+          },
+        ],
+        hasMore: false,
+        total: 1,
+      },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
+    };
+    const afterDismiss = {
+      open: { count: 0, items: [], hasMore: false, total: 0 },
+      pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+      dismissed: {
+        count: 1,
+        items: [
+          {
+            dismissalId: 55,
+            kind: 'aws-access-key',
+            reason: 'false_positive',
+            note: null,
+            by: 'Joys',
+            byFormerMember: false,
+            at: new Date().toISOString(),
+            paths: ['credencial-rotada.md'],
+            morePaths: 0,
+          },
+        ],
+        hasMore: false,
+        total: 1,
+      },
+    };
+    const { dismissCalls } = mockFetchForDismiss({
+      secretsSequence: [pendingSecrets, afterDismiss],
+      dismissResponse: {
+        dismissalId: 55,
+        reason: 'false_positive',
+        alreadyDismissed: false,
+        ok: true,
+      },
+    });
+    renderDashboard();
+    await waitFor(() =>
+      expect(screen.getByText(/pendiente rotar credencial/i)).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByText(/credencial-rotada\.md/));
+
+    await userEvent.click(screen.getByRole('button', { name: /^no es un secreto$/i }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /falso positivo/i }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /confirmar/i }));
+
+    // Leaves "Pendiente rotar credencial" (the path can legitimately still show
+    // up inside "Ignorados", so assert on the banner title, not the bare path).
+    await waitFor(() =>
+      expect(screen.queryByText(/pendiente rotar credencial/i)).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(screen.getByText(/ignorados \(1\)/i)).toBeInTheDocument());
+    // never an ack call for this finding — it went straight to dismiss.
+    expect(dismissCalls).toHaveLength(1);
+  });
+
+  it('matrix 7c — Ignorados shows the "ex-miembro" mark and Deshacer still works', async () => {
+    const withFormerMember = {
+      open: { count: 0, items: [], hasMore: false, total: 0 },
+      pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+      dismissed: {
+        count: 1,
+        items: [
+          {
+            dismissalId: 7,
+            kind: 'aws-access-key',
+            reason: 'dummy',
+            note: null,
+            by: 'Ana',
+            byFormerMember: true,
+            at: new Date().toISOString(),
+            paths: ['dummies.md'],
+            morePaths: 0,
+          },
+        ],
+        hasMore: false,
+        total: 1,
+      },
+    };
+    const afterRevoke = {
+      open: { count: 0, items: [], hasMore: false, total: 0 },
+      pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
+    };
     let getSecretsCallCount = 0;
-    global.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-      if (url.includes('/secrets/42/ack')) {
-        ackCalled = true;
-        expect(init?.method).toBe('POST');
+    let revokeCalled = false;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (/\/dismissals\/7\/revoke$/.test(url)) {
+        revokeCalled = true;
         return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
       }
       let response: unknown = TREE;
@@ -300,22 +714,20 @@ describe('DashboardPage', () => {
       else if (url.includes('/activity')) response = ACTIVITY;
       else if (url.includes('/topics')) response = TOPICS;
       else if (url.includes('/secrets')) {
+        response = getSecretsCallCount === 0 ? withFormerMember : afterRevoke;
         getSecretsCallCount++;
-        response = getSecretsCallCount <= 1 ? secretsBeforeAck : secretsAfterAck;
       } else if (url.includes('/tree')) response = TREE;
       return Promise.resolve({ ok: true, json: async () => response });
     });
 
     renderDashboard();
-    await waitFor(() => expect(screen.getByText('leak.md')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/ignorados \(1\)/i)).toBeInTheDocument());
+    await userEvent.click(screen.getByText(/ignorados \(1\)/i));
+    expect(screen.getByText(/ana.*ex-miembro/i)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /ya roté la credencial/i }));
-
-    await waitFor(() => expect(ackCalled).toBe(true));
-    // Refetch: /secrets is called again after the ack (initial load + refetch).
-    await waitFor(() => expect(getSecretsCallCount).toBeGreaterThanOrEqual(2));
-    // Still visible in `open` — an open finding is still a live secret.
-    expect(screen.getByText('leak.md')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /deshacer/i }));
+    await waitFor(() => expect(revokeCalled).toBe(true));
+    await waitFor(() => expect(screen.queryByText(/ignorados/i)).not.toBeInTheDocument());
   });
 
   it('ack on a PENDING-ROTATION finding removes it from view', async () => {
@@ -329,12 +741,14 @@ describe('DashboardPage', () => {
         hasMore: false,
         total: 1,
       },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
     };
     // After the ack, the server's pendingRotation query (isNull(acknowledgedAt)) no
     // longer matches this row — the refetch reflects that.
     const secretsAfterAck = {
       open: { count: 0, items: [], hasMore: false, total: 0 },
       pendingRotation: { count: 0, items: [], hasMore: false, total: 0 },
+      dismissed: { count: 0, items: [], hasMore: false, total: 0 },
     };
 
     let ackCalled = false;
@@ -358,12 +772,15 @@ describe('DashboardPage', () => {
     });
 
     renderDashboard();
-    await waitFor(() => expect(screen.getByText('rotated.md')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText(/pendiente rotar credencial/i)).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByText(/rotated\.md/));
 
-    await userEvent.click(screen.getByRole('button', { name: /ya roté la credencial/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^ya roté la credencial$/i }));
 
     await waitFor(() => expect(ackCalled).toBe(true));
-    await waitFor(() => expect(screen.queryByText('rotated.md')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/rotated\.md/)).not.toBeInTheDocument());
   });
 
   it('shows 404 state when fetch returns 404', async () => {

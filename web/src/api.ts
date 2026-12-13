@@ -229,7 +229,7 @@ export interface MemberRow {
   devices: MemberDevice[];
 }
 
-// ─── Secret-scan types (PARCHE-012) ───────────────────────────────────────────
+// ─── Secret-scan types (PARCHE-012 / PARCHE-014) ──────────────────────────────
 // Nunca llevan fingerprint, line ni el valor del secreto (A4).
 
 export interface SecretFindingItem {
@@ -249,9 +249,44 @@ export interface SecretsListResponse {
   total: number;
 }
 
+/** Motivo de un descarte ("No es un secreto") — PARCHE-014. */
+export type DismissReason = 'dummy' | 'test' | 'false_positive' | 'other';
+
+export interface DismissedItem {
+  dismissalId: number;
+  kind: string;
+  reason: DismissReason;
+  note: string | null;
+  by: string;
+  /** true si quien lo creó ya no es miembro del grupo (Q5) — el descarte sigue vigente. */
+  byFormerMember: boolean;
+  at: string;
+  /** Rutas vivas donde ese fingerprint tiene hallazgo, cap de 20 — nunca el fingerprint. */
+  paths: string[];
+  morePaths: number;
+}
+
+export interface DismissedListResponse {
+  /** Descartes vivos del grupo — aquí `count` y `total` son el mismo número: no
+   * hay "notas" que contar aparte de los descartes (semántica distinta de
+   * open/pendingRotation, documentada en el server). */
+  count: number;
+  items: DismissedItem[];
+  hasMore: boolean;
+  total: number;
+}
+
 export interface SecretsResponse {
   open: SecretsListResponse;
   pendingRotation: SecretsListResponse;
+  dismissed: DismissedListResponse;
+}
+
+export interface DismissResult {
+  dismissalId: number;
+  reason: DismissReason;
+  alreadyDismissed: boolean;
+  ok: true;
 }
 
 // ─── Topics types ──────────────────────────────────────────────────────────────
@@ -355,6 +390,20 @@ export const api = {
 
   ackSecret: (slug: string, id: number) =>
     apiFetch<{ ok: boolean }>(`/api/web/g/${slug}/secrets/${id}/ack`, 'POST'),
+
+  // ─── Descartes de secretos (PARCHE-014) ─────────────────────────────────────
+
+  dismissSecret: (slug: string, id: number, reason: DismissReason, note?: string) =>
+    apiFetch<DismissResult>(`/api/web/g/${slug}/secrets/${id}/dismiss`, 'POST', {
+      reason,
+      note,
+    }),
+
+  revokeDismissal: (slug: string, dismissalId: number) =>
+    apiFetch<{ ok: boolean }>(
+      `/api/web/g/${slug}/secrets/dismissals/${dismissalId}/revoke`,
+      'POST',
+    ),
 
   // ─── Members (PARCHE-007-B) ─────────────────────────────────────────────────
 

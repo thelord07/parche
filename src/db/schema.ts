@@ -254,6 +254,69 @@ export const secretFindings = sqliteTable(
     uniqueIndex('secret_findings_path_kind_fp_idx').on(t.groupId, t.path, t.kind, t.fingerprint),
     index('secret_findings_open_idx').on(t.groupId, t.resolvedAt),
     index('secret_findings_ack_idx').on(t.groupId, t.acknowledgedAt),
+    // PARCHE-014 (S1/revisión ronda 1 #4) — los dos accesos nuevos que buscan
+    // por fingerprint (dismissed.paths en secrets.ts y el lookup del gate en
+    // group-dismissals.ts) no tienen hoy ningún índice utilizable: los tres
+    // existentes arriba tienen (group_id, path, ...) o (group_id, resolved_at)
+    // / (group_id, acknowledged_at) como prefijo, nunca fingerprint. Sin este
+    // índice ambas queries terminan en SCAN TABLE. Aditivo (CREATE INDEX).
+    index('secret_findings_group_fp_idx').on(t.groupId, t.fingerprint),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// secret_dismissals — PARCHE-014 (A1/A2). "No es un secreto": un descarte es
+// un hecho de GRUPO por (group_id, fingerprint), no del hallazgo puntual — el
+// mismo valor puede reaparecer en otra nota o en una versión futura de la
+// misma, y sigue cubierto. NO se materializa ningún estado en
+// `secret_findings`: `open`/`pendingRotation` (secrets.ts), el gate
+// (blobs.ts/group-dismissals.ts) y la reconciliación (scan-path.ts) excluyen
+// lo descartado con un filtro derivado (`NOT EXISTS`/`LEFT JOIN`) contra esta
+// tabla. Decisión documentada en secrets.ts y scan-path.ts (§2 del plan).
+//
+// `revokedAt` NULL = descarte vivo. El índice único parcial de abajo permite
+// re-descartar tras un revoke sin violar la unicidad. Revocar es siempre
+// UPDATE, nunca DELETE (igual que el resto del esquema).
+//
+// `createdBy` lleva FK a `users` — divergencia consciente de
+// `secretFindings.acknowledgedBy` (sin FK): aquí el `by` de `dismissed` hace
+// JOIN contra `users`, `PRAGMA foreign_keys = ON` está activo (lo asserta
+// migrate.test.ts) y los usuarios NUNCA se borran (la baja es
+// `members.removedAt`), así que la FK no puede romper ninguna inserción
+// legítima. No "unificar" con `acknowledgedBy` — son decisiones distintas.
+// ---------------------------------------------------------------------------
+
+export const secretDismissals = sqliteTable(
+  'secret_dismissals',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    groupId: text('group_id')
+      .notNull()
+      .references(() => groups.id),
+    fingerprint: text('fingerprint').notNull(),
+    kind: text('kind').notNull(),
+    reason: text('reason').notNull(),
+    note: text('note'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: text('created_at').notNull(),
+    revokedAt: text('revoked_at'),
+  },
+  (t) => [
+    // Único entre los descartes VIVOS — permite re-descartar el mismo
+    // fingerprint tras un revoke sin violar la unicidad (idiom ya probado en
+    // este repo: members_one_owner_idx, 0000_mute_cassandra_nova.sql:85).
+    uniqueIndex('secret_dismissals_live_idx')
+      .on(t.groupId, t.fingerprint)
+      .where(sql`${t.revokedAt} IS NULL`),
+    // Para la lista "Ignorados" (filtra por grupo + vivos/revocados).
+    index('secret_dismissals_group_idx').on(t.groupId, t.revokedAt),
+    check(
+      'secret_dismissals_reason_check',
+      sql`${t.reason} IN ('dummy', 'test', 'false_positive', 'other')`,
+    ),
+    check('secret_dismissals_note_length_check', sql`length(${t.note}) <= 200`),
   ],
 );
 
